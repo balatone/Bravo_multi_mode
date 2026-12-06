@@ -113,6 +113,7 @@ dofile(custom_directory .. "C90B.lua")
 dofile(custom_directory .. "DA42.lua")
 dofile(custom_directory .. "B58.lua")
 dofile(custom_directory .. "SR22.lua")
+dofile(custom_directory .. "B738.lua")
 
 -- NOTE: Transponder, G1000_COM_STDBY, and GNS_COM_STDBY are loaded
 -- conditionally after config validation (see below).
