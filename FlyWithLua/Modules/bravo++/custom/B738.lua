@@ -95,3 +95,99 @@ create_command(
 	"",
 	""
 )
+
+--------------------------------------
+---- Generic knob stepper
+----
+---- Zibo has no commands for the cabin temperature rheostats or the
+---- pressurization landing-altitude knob, so these are driven by
+---- stepping the underlying datarefs directly.
+--------------------------------------
+
+local function make_stepper(dataref_name, increment, min_value, max_value, log_name)
+	local dr = dataref_table(dataref_name)
+	local last_click_time = 0
+
+	local function step(direction)
+		if dr == nil then
+			log.warning(log_name .. ": dataref " .. dataref_name .. " not found - command disabled")
+			return
+		end
+		local current_time = os.clock()
+		local diff = current_time - last_click_time
+		local current_value = tonumber(dr[0]) or 0
+		local delta = increment
+		if diff < vs_debounce_delay then
+			delta = increment * boost_factor
+		end
+		local new_value = current_value + direction * delta
+		if new_value > max_value then new_value = max_value end
+		if new_value < min_value then new_value = min_value end
+		dr[0] = new_value
+		log.debug(log_name .. " new value: " .. new_value)
+		last_click_time = current_time
+	end
+
+	return step
+end
+
+--------------------------------------
+---- Cabin temperature (CONT cab zone rheostat) - SYS_3 pos 1 knob
+---- NOTE: writability of this rheostat is UNVERIFIED in DataRefTool.
+--------------------------------------
+
+local cabin_temp_step = make_stepper("laminar/B738/air/cont_cab_temp/rheostat", 0.1, 0.0, 1.0, "Cabin temp")
+
+function handle_cabin_temp_up()
+	cabin_temp_step(1)
+end
+
+function handle_cabin_temp_down()
+	cabin_temp_step(-1)
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/cabin_temp_up",
+	"SYS: increase cabin temperature (CONT cab rheostat)",
+	"handle_cabin_temp_up()",
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/cabin_temp_down",
+	"SYS: decrease cabin temperature (CONT cab rheostat)",
+	"handle_cabin_temp_down()",
+	"",
+	""
+)
+
+--------------------------------------
+---- Pressurization landing altitude - SYS_3 pos 3 knob
+--------------------------------------
+
+local landing_alt_step = make_stepper("laminar/B738/pressurization/knobs/landing_alt", 500, -1000, 20000, "Landing alt")
+
+function handle_landing_alt_up()
+	landing_alt_step(1)
+end
+
+function handle_landing_alt_down()
+	landing_alt_step(-1)
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/landing_alt_up",
+	"SYS: increase pressurization landing altitude",
+	"handle_landing_alt_up()",
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/landing_alt_down",
+	"SYS: decrease pressurization landing altitude",
+	"handle_landing_alt_down()",
+	"",
+	""
+)
