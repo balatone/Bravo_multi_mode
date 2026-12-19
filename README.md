@@ -3,26 +3,25 @@
 
 *DISCLAIMER*
 
-This is a a script I developed for personal use in the hopes that others would find it useful and fun. I am distributing it for free personal use and I appreciate feedback, but please don't expect me to provide full-time support on this. 
+This is a a script I developed for personal use in the hopes that others would find it useful and fun. I am distributing it for free personal use and I appreciate feedback, but please don't expect me to provide full-time support on this.
 
-If the script doesn't work for you, you can submit the ```Log.txt``` file, the configuration file you are using and a description of the problem by creating a [GitHub issue](https://github.com/balatone/Bravo_multi_mode/issues) or send me a PM and I will try to see if I can solve the problem, but it may take time. I am running X-Plane on both Windows 11 and Linux Mint Cinnamon, and will try to test both platforms as extensively as possible before each release. For Mac OS users, I hope to find willing volunteers to test the script and provide me feedback if something doesn't work, but since I do not have Mac OS myself, I will be limited on how much support I can provide for the platform. 
+If the script doesn't work for you, you can submit the ```Log.txt``` file, the configuration file you are using and a description of the problem by creating a [GitHub issue](https://github.com/balatone/Bravo_multi_mode/issues) or send me a PM and I will try to see if I can solve the problem, but it may take time. I am running X-Plane on both Windows 11 and Linux Mint Cinnamon, and will try to test both platforms as extensively as possible before each release. For Mac OS users, I hope to find willing volunteers to test the script and provide me feedback if something doesn't work, but since I do not have Mac OS myself, I will be limited on how much support I can provide for the platform.
 
 # Description
-Bravo++ allows you to configure multi-mode functionality, so that you get more out of your Honeycomb Bravo than just the basic autopilot. The default mode (AUTO) will retain the standard autopilot functionality (it can also be overridden), but you can configure additional modes so that you can use the selector switch, buttons and rotating knobs to control other functionality in the aircraft. There are some configuration files provided for the default aircraft such as the Cessna 172, the King Air C90B, and the Cirrus SF50 along with configurations for the Aerobask DA42 and DA62. Hopefully these will be enough so that you can configure you're own aircraft and perhaps submit it to the collection.
+Bravo++ allows you to configure multi-mode functionality, so that you get more out of your Honeycomb Bravo than just the basic autopilot. The first mode in the mode list is the one that is active at startup. One of the modes is typically the autopilot page, named ```AUTO``` in most configurations (or ```MCP``` in the Zibo 737-800X configuration), and it retains the standard autopilot functionality (it can also be overridden), but you can configure additional modes so that you can use the selector switch, buttons and rotating knobs to control other functionality in the aircraft. There are some configuration files provided for the default aircraft such as the Cessna 172, the King Air C90B, and the Cirrus SF50 along with configurations for the Aerobask DA42 and DA62, the Cirrus SR22 and the Zibo 737-800X (b738). Hopefully these will be enough so that you can configure you're own aircraft and perhaps submit it to the collection.
 
 Prerequisites:
 - X-Plane 12
 - FlyWithLua NG
 - [DataRefTool](https://datareftool.com/) or [DataRefEditor](https://developer.x-plane.com/tools/datarefeditor/) plugin (if you want to customize or write your own configuration)
 
-The functionality is provided as a FlyWithLua script and consists of 3 parts:
+The functionality is provided as a FlyWithLua script and consists of the following parts:
 
 - BravoMultiMode.lua - This is the main script that provides all the functionality and is placed in the FlyWithLua/Scripts directory.
-- log.lua -  This is a log utility that is used by BravoMultiMode.lua and is located in the FlyWithLua/Modules directory.
+- FlyWithLua/Modules/bravo++/ - Supporting Lua modules used by BravoMultiMode.lua: configuration parsing and validation, button/knob dispatch, map building, UI rendering, a debounced stepper helper and a log utility.
 - preferences.cfg - A global configuration file located in `FlyWithLua/Modules/bravo++/` that provides default values for thresholds and trim settings across all aircraft. This file can be edited to suit your hardware and personal preference. Aircraft-specific config files override these defaults.
+- BravoDatarefMonitor.lua - An optional diagnostic script placed in the FlyWithLua/Scripts directory. On load it reports the registration status of a list of monitored aircraft datarefs, and every value change it observes is appended to Output/DataRefMonitor.log, which is useful when figuring out which datarefs to use in a configuration. The list of monitored datarefs is currently tuned for the Zibo 737-800X.
 - config file - The file can be called either `bravo_multi-mode.cfg`, `bravo_multi-mode.<aircraft name>.cfg`, or `bravo_multi-mode.<aircraft name>.<variant>.cfg` (e.g., `bravo_multi-mode.C90B.EVO.cfg`) and is where you configure all the different modes you want to have on your specific aircraft. Some example files are included in the FlyWithLua/Modules/bravo++/conf directory and should be placed directly under the corresponding aircraft folder.
-
-There is also an extra utility called ButtonLogUtility.lua that is used to determine which buttons the selector knob is mapped to in X-Plane. By default it is set to 0 and will use the HID to determine the state of the left selector knob, but this will introduce lag (at least on Windows 11). So to have a more responsive update to the GUI it is better to determine the button number X-Plane has assigned to the selector knob when it is set to "alt".
 
 # Installation
 
@@ -47,26 +46,26 @@ Here are the descriptions you should look for when configuring each button with 
 
 For finding the corresponding command in X-Plane just search for "Bravo++" and you should see all the available options you can map to.
 
-There are also datarefs that are used for toggling/scrolling through the modes. I would suggest having it on a button accessible to the hand that is not used for the Honeycomb Bravo (left hand for most people) on the joystick or yoke. 
+There are also datarefs that are used for toggling/scrolling through the modes. I would suggest having it on a button accessible to the hand that is not used for the Honeycomb Bravo (left hand for most people) on the joystick or yoke.
 - For toggling through the modes in one direction you should map it to the command with description ```Bravo++ toggles MODE```. So all you do is click on the button and it will move over one mode.
 - If you prefer scrolling through the modes with the right rotary encoded knob located on the Honeycomb Bravo, then you need to map the following command with description ```Bravo++ activates the mode select when button is held in```. The way this works is that you need to keep the button pressed down while you scroll with the right knob. When you are done you release the button.
 - If you don't like these options, you can also map the commands that move the selection up or down to any key or button you like using the provided commands with description ```Bravo++ cycle mode up``` and ```Bravo++ cycle mode down```
 
 A small note on button behavior and assuming:
-  - `LONG_CLICK_THRESHOLD` = 0.750 (default from preferences.cfg)
-  - `CONTINUOUS_PRESS_THRESHOLD` = 2.0 (default from preferences.cfg)
+  - `LONG_CLICK_THRESHOLD` = 0.500 seconds (built-in default; 0.250 seconds on Windows)
+  - `CONTINUOUS_PRESS_THRESHOLD` = 1.0 seconds (built-in default; 0.750 seconds on Windows)
 
-These defaults can be changed in the global `preferences.cfg` file or overridden per-aircraft in your config file.
+These built-in defaults can be changed in the global `preferences.cfg` file or overridden per-aircraft in your config file.
 
-A click (below 750 msec) will actuate the button or switch and the arrows will stay green during this time. A long click (between 750 - 2000 msec) is used for switches and will change the direction in which the switches will be actuated on the following click. In order to help with the timing, the arrow will turn yellow indicating that you can release it to do a long click. Holding a button down for over 2000 msec will assume you want to sustain a switch and is useful for spring-loaded switches that cannot be activated with a simple click. The arrows will turn a magenta color and will remain so until you release the button. 
+A click (below `LONG_CLICK_THRESHOLD`) will actuate the button or switch and the arrows will stay green during this time. A long click (between `LONG_CLICK_THRESHOLD` and `CONTINUOUS_PRESS_THRESHOLD`) is used for switches and will change the direction in which the switches will be actuated on the following click. In order to help with the timing, the arrow will turn cyan indicating that you can release it to do a long click. Holding a button down for over `CONTINUOUS_PRESS_THRESHOLD` will assume you want to sustain a switch and is useful for spring-loaded switches that cannot be activated with a simple click. The arrows will turn a magenta color and will remain so until you release the button. Buttons that have a long-press action show a small dot below the label: green when idle, and taking on the arrow color while the button is held.
 
-Finally, there are two internal commands that are often assigned to one of the Honeycomb Bravo buttons. 
-- The ```I/O``` button (see one of the example configs) is used for switching between the inner or outer scroll knob. The active state is shown in the knob depiction in the Bravo++ window. The dataref is described as ```Bravo++ toggles INNER/OUTER mode```.
+Finally, there are two internal commands that are often assigned to one of the Honeycomb Bravo buttons.
+- The ```I/O``` button (see one of the example configs) is used for switching between the inner or outer scroll knob. The active state is shown in the knob depiction in the Bravo++ window. The dataref is described as ```Bravo++ toggles INNER/OUTER mode```. In configs that use knob channels, holding this button also opens the channel selection list (see "Channel-aware knob bindings and buttons" below).
 - For switches a long click will toggle between up and down state. Each button that implements a switch will either have ```^^``` above or ```vv``` below the button label indicating what will happen if the button is pressed. This distinguishes it from  buttons that just toggle between two states. So by initiating a long click you toggle how the switch will behave.  The dataref is described as ```Bravo++ toggles UP/DOWN switch mode```.
 
- 
+
 ## Configuring the rocker switches in X-Plane
-The rocker switches have two Bravo++ commands each; one for the up position and one for down position. There are 7 rocker switches and they are named switch1, switch2, switch3, etc. As mentioned before, just search for "Bravo++" when binding the keys and you will find the 14 commands that need to be bound to the switches. 
+The rocker switches have two Bravo++ commands each; one for the up position and one for down position. There are 7 rocker switches and they are named switch1, switch2, switch3, etc. As mentioned before, just search for "Bravo++" when binding the keys and you will find the 14 commands that need to be bound to the switches.
 
 Here are the descriptions you should look for when configuring each switch with their corresponding dataref:
 - switch1 (position up) = Bravo++ command for rocker switch1 when it is positioned up (FlyWithLua/Bravo++/rocker_switch1_up)
@@ -106,18 +105,23 @@ Using the built-in decoder
 The `preferences.cfg` file located at `FlyWithLua/Modules/bravo++/preferences.cfg` provides default values used across all aircraft. You can edit this file to customize settings for your hardware and personal preference:
 
 ```ini
-# Time in seconds before a button press is considered a "long click"
-LONG_CLICK_THRESHOLD=0.750
+# Time in seconds before a button press is considered a "long click".
+# After this threshold the ON_LONG_CLICK action fires on button release.
+#LONG_CLICK_THRESHOLD=0.750
 
-# Time in seconds before a held button enters continuous repeat mode
-CONTINUOUS_PRESS_THRESHOLD=2.0
+# Time in seconds before a held button enters continuous repeat mode.
+# Once exceeded, the ON_HOLD command repeats at ~60 Hz until released.
+#CONTINUOUS_PRESS_THRESHOLD=2.0
 
-# Trim increment per wheel click (range -1 to 1)
+# Elevator trim increment per click (range: -1.0 to 1.0).
 TRIM_INCREMENT=0.005
 
-# Multiplier applied when turning the trim wheel quickly
+# Trim boost multiplier applied when clicks occur within the boost window.
+# Effective increment = TRIM_INCREMENT * TRIM_BOOST during boosted state.
 TRIM_BOOST=6
 ```
+
+Note that the two thresholds are commented out in the shipped file, so the built-in OS-specific defaults apply (0.250 s / 0.750 s on Windows, 0.500 s / 1.0 s elsewhere). Uncomment them (or set your own values) to override.
 
 These values can be overridden on a per-aircraft basis by adding them to your aircraft-specific config file. The precedence order is:
 
@@ -154,11 +158,11 @@ The Bravo++ can be popped out as a separate window, which is useful if you have 
 
 So initially you will see the default mode on the left (AUTO in green) and the currently selected value for the left selector knob. On the bottom you will see all the corresponding buttons in grey and if they are active they will be in white. If they are white the corresponding led on the Bravo device will also be lit. Finally on the right you have the "outer" and "inner" selection which are used when using the other modes. This controls whether the inner or outer knob is to be turned when using the right rotary encoded knob. So once you start up the aircraft you can test out the functionality by pressing the "HDG" button and if all is well you should see that the "HDG" button on the device will light up and the Bravo++ window will now show the text in white. By pressing the "HDG" again it should make the button inactive again.
 
-To change the mode, you need to click the button you assigned to it. Clicking the button allows you to cycle through the different modes. For the Cessna 172, there are 3 modes (AUTO, PFD and MFD) and it is possible to add additional modes if desired, but that is for another day. If you are curious about additional modes you can look at the DA42 or DA62 configuration which contains an additonal mode called "SYS" that allows settings the lights, operating the anti-ice system, ignition and auxiliary pumps. You can basically configure whatever you want, but there are some known limitations which I won't take up here now. 
+To change the mode, you need to click the button you assigned to it. Clicking the button allows you to cycle through the different modes. For the Cessna 172, there are 5 modes (AUTO, AUTO_2, PFD, MFD and SYS) and it is possible to add additional modes if desired, but that is for another day. If you are curious about a more elaborate system page you can look at the DA42 or DA62 configuration, whose "SYS" mode allows setting the lights, operating the anti-ice system, ignition and auxiliary pumps. You can basically configure whatever you want, but there are some known limitations which I won't take up here now.
 
 If you select the "MFD" mode you will notice that the text changes for most of the content. If you turn the left selector knob to "ALT" you will notice that in the Bravo++ window it now indicates "COM". On the bottom, you will also notice that the labels for the buttons are now different. Some of the buttons do nothing, while others will performa action. So from this selection your are able to tune the com radio frequencies using the right rotary encoded knob and the buttons. The "IAS" button on Bravo device now toggles whether the rotary encoded knob controls the inner or outer ring of the knob. So when it is set to outer it will control the MHz values of the frequency (118 - 136 MHz), while inner will control the KHz frequencies. The "VS" button will control which frequency is active by swapping the frequencies. The "ALT" button allows you to swicth between COM1 and COM2. Notice that the text for these buttons on the Bravo++ window are blue-green. This indicates that they toggle something without the causing the led light to go on. The "REV" button, on the other hand, is dark grey and this indicates that the led light will be activated if pressed. In this case it will unmute the COM2 speaker and cause the led light to go on. So try dialing in an ATIS/AWOS frequency at the airport you are at on COM2 and then unmute it by pressing the "REV" button. You should hear the ATIS/AWOS track.
 
-I suggest you explore the rest of the functionality, especially the "FMS" selection, which allows you to access the flighplan menu and procedure menu without using the mouse. 
+I suggest you explore the rest of the functionality, especially the "FMS" selection, which allows you to access the flighplan menu and procedure menu without using the mouse.
 
 For more advanced configuration I would suggest looking at King Air C90B configuration file.
 
@@ -171,7 +175,8 @@ The first section defines what will be shown in the Bravo++ window. These are mo
 So for the Cessna 172 we have the following:
 
 ```
-# List all the modes. AUTO must always be included.
+# List all the modes in the order you want to cycle through them.
+# The first mode is the one that is active at startup.
 MODES = "AUTO,PFD,MFD,SYS"
 
 # Set up the labels
@@ -180,7 +185,7 @@ MFD_SELECTOR_LABELS = "COM,NAV,CRS/BARO,HDG/RNG,FMS"
 SYS_SELECTOR_LABELS = "FUEL,,,,"
 ```
 
-There are 3 modes (AUTO,PFD and MFD) and the selector labels (the ones corresponding to the left rotary encoded knob on the Honeycomb Bravo) for each mode is specified by using the mode name and then adding ```_SELECTOR_LABELS```. The selector labels should have 5 values. Note that the ```AUTO``` will use the default selector names (ALT, VS, HDG, CRS and IAS), but can be overridden if explicitly specified in the config file.
+The example above declares 4 modes (AUTO, PFD, MFD and SYS). The selector labels (the ones corresponding to the left rotary encoded knob on the Honeycomb Bravo) for a mode is specified by using the mode name and then adding ```_SELECTOR_LABELS```. These are optional: if you omit them, the mode will use the default selector ring (ALT, VS, HDG, CRS and IAS) - this is what ```AUTO``` does - but you can override them by explicitly specifying them in the config file. If you do specify them, you need at least 2 values and they correspond, in order, to the positions on the selector ring.
 
 Another useful feature for more complicated aircrafts is using the same mode name appended with "_" and a number. This will allow you to assign more than eight buttons to the same mode. You can see an example of this in the King Air C90B configuration file.
 
@@ -210,7 +215,7 @@ SYS_ALT_BUTTON_LABELS = "   ,   ,   ,   ,   ,   ,FUEL SHUTOFF,   "
 
 A button label is specifed by using the ```mode name``` + ```selector name``` separated by ```_``` and ending in ```_BUTTON_LABELS```. Note that the selector name is not the same as the selector label name. Here we have to use the default selector names which are: ALT, VS, HDG, CRS and IAS.
 
-For ```AUTO```, it will use default button labels, but like the selector labels they can be overridden by specifying them in the config file.
+For the autopilot modes (```AUTO```, or ```MCP``` if you have renamed it), the default button labels (HDG, NAV, APR, REV, ALT, VS, IAS and PLT) will be used, but like the selector labels they can be overridden by specifying them in the config file. The other modes will draw blank labels unless you specify button labels for them.
 
 Note that even if you do not want to have all the buttons assigned to something you need to assign a blank label as seen in the example above.
 
@@ -222,10 +227,10 @@ When you have paired buttons with labels of different lengths (e.g., "Left IGN" 
 SYS_HDG_BUTTON_LABELS = "Left_ IGN","Right IGN"
 ```
 
-The underscores are measured during layout (so both labels get identical font scaling and wrapping) but are stripped before rendering. The result is that both buttons display at the same size, with the underscores invisible to the user. 
-  
+The underscores are measured during layout (so both labels get identical font scaling and wrapping) but are stripped before rendering. The result is that both buttons display at the same size, with the underscores invisible to the user.
+
 ### Actions for right rotary encoded knob
-The rotary encoded knob on the right of the Honeycomb Bravo is used for incrementing or decrementing values for various components of the cockpit. For the GNS530/GNS430 and the G1000 the rotary encoded knobs have an inner and outer wheel, and this is implemented in the Bravo++. 
+The rotary encoded knob on the right of the Honeycomb Bravo is used for incrementing or decrementing values for various components of the cockpit. For the GNS530/GNS430 and the G1000 the rotary encoded knobs have an inner and outer wheel, and this is implemented in the Bravo++.
 
 In the case where you just want to configure a simple knob you just specify the name of the ```mode name``` + ```selector name``` (separated by ```_```) and then add ```_UP``` or ```_DOWN```.
 
@@ -238,8 +243,8 @@ AUTO_ALT_KNOB_LABELS="Feet"
 ```
 
 Here we specify the mode AUTO and when the left selector knob is set to ALT we want it to increase and decrease the altitude by assigning the datarefs corresponding datarefs. DataRefs can be found using DataRef Editor or DataRef Tool as specified at the beginnign of the document under ```Prereqisites```.
-It is also optional to specify a text that will be displayed using the ```AUTO_ALT_KNOB_LABELS```. The text value can either be one value or two values (separated by comma) depending on whether the knob has both an inner/outer functionality or not. 
- 
+It is also optional to specify a text that will be displayed using the ```AUTO_ALT_KNOB_LABELS```. The text value can either be one value or two values (separated by comma) depending on whether the knob has both an inner/outer functionality or not.
+
 In the case where you want to simulate a knob that has an inner or outer portion to control coarse and fine values, you need to use the addtiional keywords OUTER and INNER. So again lookin at an example:
 
 ```
@@ -250,16 +255,53 @@ PFD_ALT_INNER_DOWN = "sim/GPS/g1000n1_com_inner_down"
 PFD_ALT_KNOB_LABELS="MHz,KHz"
 ```
 
-Here we are specifying the PFD mode with the left selector set to ALT, but we also want different behaviour based on the value of the CF (coarse/fine) selector. The CF selector is internal to Bravo++ and is made available through its own dataref. 
+Here we are specifying the PFD mode with the left selector set to ALT, but we also want different behaviour based on the value of the CF (coarse/fine) selector. The CF selector is internal to Bravo++ and is made available through its own dataref.
+
+### Channel-aware knob bindings and buttons
+Some controls have several independent functions that share the same knob and buttons. The Zibo 737-800X configuration uses this extensively: on the EFIS page for example, the knob under the selector can adjust either the pilot minimums or the barometric setting, and the buttons need to behave differently for each of these functions. This is implemented with *channels*: a mode and selector combination can define up to 8 channels, and the active channel determines which commands the knob and the channel-aware buttons control.
+
+You define the channels with the ```_CHANNEL_LABELS``` key (mode name + selector name), listing at least 2 and up to 8 channel names separated by commas:
+
+```
+EFIS_ALT_CHANNEL_LABELS = "MIN,BARO"
+```
+
+For each channel n (1 to 8) you then specify the knob commands with ```_CHn_UP``` and ```_CHn_DOWN```, optionally ```_CHn_INNER_UP``` / ```_CHn_INNER_DOWN``` for an inner/outer ring, and ```_CHn_KNOB_LABELS``` for the text shown on the knob. Using the example above, channel 1 (MIN) controls the minimums while channel 2 (BARO) controls the barometric setting:
+
+```
+EFIS_ALT_CH1_UP = "laminar/B738/EFIS_control/cpt/minimums_dn"
+EFIS_ALT_CH1_DOWN = "laminar/B738/EFIS_control/cpt/minimums_up"
+EFIS_ALT_CH1_INNER_UP = "laminar/B738/pfd/dh_pilot_up"
+EFIS_ALT_CH1_INNER_DOWN = "laminar/B738/pfd/dh_pilot_dn"
+EFIS_ALT_CH1_KNOB_LABELS = "BARO/RADIO,DH"
+
+EFIS_ALT_CH2_UP = "laminar/B738/EFIS_control/capt/baro_in_hpa_up"
+EFIS_ALT_CH2_DOWN = "laminar/B738/EFIS_control/capt/baro_in_hpa_dn"
+EFIS_ALT_CH2_INNER_UP = "laminar/B738/pilot/barometer_up"
+EFIS_ALT_CH2_INNER_DOWN = "laminar/B738/pilot/barometer_dn"
+EFIS_ALT_CH2_KNOB_LABELS = "IN/HPA,BARO"
+```
+
+Buttons can be channel-aware as well. Instead of a plain ```_BUTTON``` key you then use ```mode name``` + ```selector name``` + ```button name``` + ```CHn``` and end with ```_BUTTON``` (e.g. ```EFIS_ALT_APR_CH1_BUTTON```), where each channel has its own command (or commands, separated by a comma, just like a regular button).
+
+To choose which channel is active, bind the command ```FlyWithLua/Bravo++/channel_list_open``` as the second (hold) command of a button - typically the same ```I/O``` button that toggles the INNER/OUTER mode. In the Zibo configuration:
+
+```
+EFIS_ALT_IAS_BUTTON = "FlyWithLua/Bravo++/cf_mode_button, FlyWithLua/Bravo++/channel_list_open"
+```
+
+Holding this button opens a channel list in the Bravo++ window with the currently active channel highlighted. While the list is open, turning the right rotary encoded knob scrolls the highlight, and a short press of a channel-aware button confirms the highlighted channel (it becomes the active one) instead of firing its own command. If you don't confirm a channel, the list closes again after a timeout (```KNOB_CHANNEL_TIMEOUT``` in seconds, default 4.0).
 
 ### Actions for the buttons and button leds
 The Honeycomb Bravo has 8 buttons that can be configured to trigger a command depending on the mode and the selector that has been set. This gives the possibility of configuring up to 40 buttons per mode!
 
-The buttons support short click and long press (i.e. holding down the button). This is enabled on all the buttons and holding down the button simulates spring-loaded switches which are often used for tests or actions that should not be activated continually. If you want the same command to be used for short click and long press, then you only need to specify that one command dataref. If you want to invoke a different command on a long press, then you need to specify the second command after the first one, separated by a comma. 
+The buttons support short click and long press (i.e. holding down the button). This is enabled on all the buttons and holding down the button simulates spring-loaded switches which are often used for tests or actions that should not be activated continually. If you want the same command to be used for short click and long press, then you only need to specify that one command dataref. If you want to invoke a different command on a long press, then you need to specify the second command after the first one, separated by a comma.
 
-To specify a command to a button you use a similar pattern to what has been used for the previous sections: ```mode name``` + ```selector name``` (optional) + ```button name``` + ```switch direction``` (optional) separated with ```_``` and ending with ```_BUTTON```. Note that the ```selector name``` and ```switch direction``` are optional and the reason is that it is possible that you want an a button to trigger the same action regardless of what the selector is set to. This is how you want the autopilot to behave for example. The ```switch direction``` is only used when the same command cannot be used to toggle the state of a switch and requires 2 separate commands. So just like with the rotary encoded knob in the previous section, after the name you specify the name of the dataref to use after the = sign.   
+In addition you can define a dedicated long-click action for a selection-aware button with the key ```mode name``` + ```selector name``` + ```button name``` + ```_BUTTON_LONG_CLICK``` (e.g. ```PFD_ALT_APR_BUTTON_LONG_CLICK = "sim/GPS/g1000n1_cursor"```), which is used whenever the button is held past ```LONG_CLICK_THRESHOLD``` - both when you release it during the long-click phase and if you keep holding it into continuous-press mode (in that case it replaces the second command of the comma form, if one is defined). If you don't define it, the long-click phase falls through to the regular click action (or, when the channel list is open, confirms the highlighted channel).
 
-To specify the dataref and condition for deciding when a button's LED light should be lit you first specify the name:  ```mode name``` + ```selector name``` (optional) + ```button name``` and ending with ```_BUTTON_LED```. Again the ```selector name``` is optional because there are cases where you want the same led to light (or not) irregardless of the selection on the selector knob. Next you need to specify the dataref that contains the value of the state of whatever the corresponding command triggered, followed by a **condition** that determines when the LED should be lit. The condition supports comparison operators: ```>```, ```>=```, ```<```, ```<=```, ```!=```, and ```=``` (equality). If the condition evaluates to true, the LED is lit. A bare number without an operator is treated as equality (e.g., ```0``` is equivalent to ```=0```).  
+To specify a command to a button you use a similar pattern to what has been used for the previous sections: ```mode name``` + ```selector name``` (optional) + ```button name``` + ```switch direction``` (optional) separated with ```_``` and ending with ```_BUTTON```. Note that the ```selector name``` and ```switch direction``` are optional and the reason is that it is possible that you want an a button to trigger the same action regardless of what the selector is set to. This is how you want the autopilot to behave for example. The ```switch direction``` is only used when the same command cannot be used to toggle the state of a switch and requires 2 separate commands. So just like with the rotary encoded knob in the previous section, after the name you specify the name of the dataref to use after the = sign.
+
+To specify the dataref and condition for deciding when a button's LED light should be lit you first specify the name:  ```mode name``` + ```selector name``` (optional) + ```button name``` and ending with ```_BUTTON_LED```. Again the ```selector name``` is optional because there are cases where you want the same led to light (or not) irregardless of the selection on the selector knob. Next you need to specify the dataref that contains the value of the state of whatever the corresponding command triggered, followed by a **condition** that determines when the LED should be lit. The condition supports comparison operators: ```>```, ```>=```, ```<```, ```<=```, ```!=```, and ```=``` (equality). If the condition evaluates to true, the LED is lit. A bare number without an operator is treated as equality (e.g., ```0``` is equivalent to ```=0```).
 
 Let's look at some examples:
 
@@ -271,7 +313,7 @@ PFD_ALT_REV_BUTTON_LED = "sim/cockpit2/radios/actuators/audio_selection_com2,>0"
 PFD_ALT_ALT_BUTTON = "sim/GPS/g1000n1_com12"
 PFD_ALT_VS_BUTTON = "sim/GPS/g1000n1_com_ff"
 PFD_ALT_IAS_BUTTON = "FlyWithLua/Bravo++/cf_mode_button"
-``` 
+```
 
 Here we have an example from the PFD of the G1000. The first line says that when the ```PFD``` mode is selected and the selector knob is set to ```ALT``` and the ```APR``` button is pressed, it should either mute or unmute the speaker. The second line specifies the same conditions as the first, but here it relates to the led light. So here it checks the value of the dataref ```sim/cockpit2/radios/actuators/audio_selection_com1``` and if the condition ```>0``` evaluates to true (i.e., the value is greater than 0), then the LED is lit. Note that the led light specification is optional and you can see in line 5-6 that there is no led specified. This will result in the text color in the Bravo++ window being a different color (yellow) than those with led lights. The last line shows how to specify the toggling of the INNER/OUTER mode using a Bravo++ dataref.
 
@@ -286,7 +328,7 @@ PFD_IAS_VS_BUTTON = "sim/GPS/g1000n1_ent"
 PFD_IAS_IAS_BUTTON = "FlyWithLua/Bravo++/cf_mode_button,sim/GPS/g1000n1_cursor"
 ```
 
-Here we have an example from the same config file that allows us to interact with the fms, but if you note the last line, there are now two commands. The first command, just like in the previous example, will toggle the INNER/OUTER mode. This will occur when you press and release the button fairly quickly (i.e. a simple click). The second command is used for a continous press (more than 750 milliseconds) and will activate/deactivate the cursor when in the flight plan or procedures menu.  
+Here we have an example from the same config file that allows us to interact with the fms, but if you note the last line, there are now two commands. The first command, just like in the previous example, will toggle the INNER/OUTER mode. This will occur when you press and release the button fairly quickly (i.e. a simple click). The second command is used for a continous press (longer than ```CONTINUOUS_PRESS_THRESHOLD```) and will activate/deactivate the cursor when in the flight plan or procedures menu.
 
 Now let's look at another example, this time from the King Air C90B configuration.
 
@@ -300,16 +342,18 @@ SYS_HDG_APR_DOWN_BUTTON = "laminar/c90/powerplant/switch/autofeather_switch_dn"
 SYS_HDG_APR_BUTTON_LED = "sim/cockpit2/switches/prop_feather_mode,=1"
 SYS_HDG_IAS_BUTTON = "FlyWithLua/Bravo++/switch_mode_button"
 ```
- 
+
 The first line specifies the command to turn on the left engine's auto ignition and the second line specifies the dataref to check for the led condition, but notice that there are two numbers specified after the comma. Here the dataref is an array that contains more than one value, so we need to specify an index (starting from 1) indicating which element of the array to compare against the condition. So in this case it will check if the value at index 1 satisfies the condition ```=1```. If true, the LED is lit. Looking at line 4 you see the same dataref, but this time it specified index 2 instead of 1. This is because in line 3 we turn on the right engine's auto ignition so we need to check the corresponding value in the array.
 
-On line 5 -6 we see an example of a switch where we specify the dataref for the UP and DOWN command. This will result in a slightly different rendering of the button in the Bravo++ window where you will either see a ```^^``` above or ```vv``` below the button. Line 7 shows the Bravo++ dataref for toggling between UP or DOWN when using switches.  
+On line 5 -6 we see an example of a switch where we specify the dataref for the UP and DOWN command. This will result in a slightly different rendering of the button in the Bravo++ window where you will either see a ```^^``` above or ```vv``` below the button. Line 7 shows the Bravo++ dataref for toggling between UP or DOWN when using switches.
 
 ### Actions for rocker switches and leds
-The Honeycomb Bravo has 7 rocker switches that can be assigned 2 dataref commands each. The principles of assigning datarefs is pretty much the same as with the buttons. 
+The Honeycomb Bravo has 7 rocker switches that can be assigned 2 dataref commands each. The principles of assigning datarefs is pretty much the same as with the buttons.
 
 Let's look at an example for the DA42:
 ```
+SWITCH_LABELS = "PITOT HEAT,LEFT MASTER,RIGHT MASTER,ELEC. MASTER,AV MASTER,FUEL PUMP LH,FUEL PUMP RH"
+
 SWITCH1_UP="sim/ice/pitot_heat0_on"
 SWITCH1_DOWN="sim/ice/pitot_heat0_off"
 SWITCH1_LED = "aerobask/sw_pitot_heat,=1"
@@ -339,7 +383,15 @@ SWITCH7_DOWN="aerobask/eng/fuel_pump2_off"
 SWITCH7_LED = "sim/cockpit/engine/fuel_pump_on,=1,2"
 ```
 
-Each switch is distinguished by a number and then by either appending "_UP", "_DOWN" or "_LED". The first two just specify a command dataref to activate depending on whether the switch is up or down. The third specifies a dataref whose value is evaluated against a condition in order to determine whether the LED for the switch should be lit (condition evaluates to true) or not. 
+Each switch is distinguished by a number and then by either appending "_UP", "_DOWN" or "_LED". The first two just specify a command dataref to activate depending on whether the switch is up or down. The third specifies a dataref whose value is evaluated against a condition in order to determine whether the LED for the switch should be lit (condition evaluates to true) or not.
+
+You can also give each rocker a text label with a single ```SWITCH_LABELS``` key that holds exactly 7 comma-separated values (one per rocker switch, in order). Empty entries are allowed for the switches you don't want to label. The labels are drawn next to the rocker switch row in the Bravo++ window, which makes the window slightly taller. The Zibo 737-800X configuration, for example, only labels the rockers it uses:
+
+```
+SWITCH_LABELS = "PARK BRAKE,,FUEL CUTOFF L,FUEL CUTOFF R,,,"
+```
+
+Note that a rocker does not have to control a physical up/down switch. If both positions use the same command (for example ```sim/flight_controls/brakes_toggle_max``` for both up and down), then every flip toggles the state - this is how the Zibo configuration wires up the parking brake on rocker 1.
 
 ### Annunciator and gear leds
 The annunciator leds and gear leds are pretty straight forward and hopefully this example from the King Air C90B should be clear enough:
@@ -366,7 +418,7 @@ VOLTS_LOW_LED = "sim/cockpit2/annunciators/low_voltage,>0"
 DOOR_1_LED = "sim/flightmodel2/misc/canopy_open_ratio,>0"
 DOOR_2_LED = "sim/flightmodel2/misc/door_open_ratio,>0"
 DOOR_3_LED = "sim/cockpit2/annunciators/cabin_door_open,>0"
-``` 
+```
 Each LED has its own unique name that matches the corresponding LED on the Honeycomb Bravo. Just like in the previous section, you specify a dataref followed by a condition. The condition supports comparison operators: ```>```, ```>=```, ```<```, ```<=```, ```!=```, and ```=``` (equality). If the condition evaluates to true, the LED is lit. A bare number without an operator is treated as equality (e.g., ```0``` is equivalent to ```=0```). The only additional feature we have here is that we can tie several datarefs to the same annunciator LED. This is done by adding a ```_#``` between the annunciator name and the trailing ```_LED```. So this means that if any of these dataref conditions evaluate to true, the LED will light up.
 
 Note that the GEAR_DEPLOYMENT_LED will most likely always be this value for retractable gears. For fixed gear aircraft you should not specify the GEAR_DEPLOYMENT_LED in the configuration.
@@ -381,21 +433,20 @@ Default values for both TRIM_INCREMENT and TRIM_BOOST come from `preferences.cfg
 ```
 TRIM_INCREMENT=0.005
 TRIM_BOOST=6
-``` 
+```
 
 # Troubleshooting
 If the Bravo++ window does not appear or the window has no buttons or the selector values don't change when toggling/scrolling, do the following:
 - Open the log.txt file under the X-Plane directory and search for "BRAVO++ ERROR"
 - If no Bravo++ error is found, look for other possible issues in the log.txt file
-- If all else fails, send me a PM on the X-Plane forum or [create an issue on GitHub]((https://github.com/balatone/Bravo_multi_mode/issues)) with the log.txt and config file if you are not using one of the examples, and I will do my best to help out.  
+- If all else fails, send me a PM on the X-Plane forum or [create an issue on GitHub]((https://github.com/balatone/Bravo_multi_mode/issues)) with the log.txt and config file if you are not using one of the examples, and I will do my best to help out.
 
 The most common issues are:
 - The Honeycomb Bravo wasn't found; is it plugged in?
-- The button number assigned to the ```alt_selector_button``` is wrong; make sure that you select the ```ALT``` in teh selector before noting the number.
+- The configuration validation failed; the log lists the invalid or missing configuration keys (for example a misspelled mode, selector or button name).
 - The name is invalid; i.e. you have used the wrong combination of ```mode name``` + ```selector name``` + ```button name```.
 - The dataref doesn't exist. You will usually see this in the log.
 
 # Known bugs
 I am aware of some minor annoying bugs:
 - The button for switching the com frequency doesn't work all the time. You just have to be persistent and press it multiple times. This doesn't happen with the nav frequency, so I am not sure why it's an issue with the com frequency.
-
