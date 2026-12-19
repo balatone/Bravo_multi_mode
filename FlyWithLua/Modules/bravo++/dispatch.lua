@@ -62,6 +62,9 @@ local trim_boost_window = 0.2
 local command_state = {}
 local arrow_color = 0xFF00FF00
 
+-- Tracks which buttons have an explicit long-press (hold) action (for UI dot)
+local button_hold_map = {}
+
 -- Thresholds (set from config during init)
 local long_click_threshold = 0.5
 local continuous_press_threshold = 1.0
@@ -136,18 +139,21 @@ end
 -- luacheck: no unused args
 function dispatch:_build_button_action_map()
 	button_map_actions = {}
+	button_hold_map = {}
 	button_is_switch_map = {}
 
 	local up_down = { "UP", "DOWN" }
 
 	for i = 1, #modes do
 		button_map_actions[modes[i]] = {}
+		button_hold_map[modes[i]] = {}
 		button_is_switch_map[modes[i]] = {}
 		button_is_switch_map[modes[i]]["ALL"] = {}
 
 		for j = 1, #default_selections do
 			local sel = default_selections[j]
 			button_map_actions[modes[i]][sel] = button_map_actions[modes[i]][sel] or {}
+			button_hold_map[modes[i]][sel] = button_hold_map[modes[i]][sel] or {}
 			button_is_switch_map[modes[i]][sel] = button_is_switch_map[modes[i]][sel] or {}
 
 			for k = 1, #default_button_labels do
@@ -166,6 +172,11 @@ function dispatch:_build_button_action_map()
 					local on_hold_action = bindings[2] or bindings[1]
 					button_map_actions[modes[i]][btn]["ON_HOLD"] = on_hold_action
 					log.info("Adding " .. full_key .. " = " .. on_hold_action .. " for ON_HOLD")
+
+					-- Explicit long-press action (second command) -> mark for UI dot
+					if bindings[2] then
+						button_hold_map[modes[i]][btn] = true
+					end
 				elseif sel == "ALT" and not nav_bindings[modes[i] .. "_" .. btn .. "_BUTTON"] then
 					-- ALT buttons with UP/DOWN switch behavior
 					local is_current_button_a_switch = false
@@ -205,6 +216,49 @@ function dispatch:_build_button_action_map()
 				local bindings = util.create_table(nav_bindings[full_key])
 				local is_select_context_aware = false
 
+				-- Optional channel-aware button: per-channel commands
+				-- (<SEL>_<BTN>_CHn_BUTTON) resolved against the currently
+				-- selected knob channel at press time.
+				local channel_labels = util.is_string(nav_bindings[key .. "_CHANNEL_LABELS"])
+					and util.create_table(nav_bindings[key .. "_CHANNEL_LABELS"])
+				if channel_labels then
+					local channels = {}
+					local has_channel_button = false
+					for n = 1, #channel_labels do
+						local ch_full_key = key .. "_" .. btn .. "_CH" .. n .. "_BUTTON"
+						local ch_bindings = util.create_table(nav_bindings[ch_full_key])
+						if ch_bindings[1] then
+							channels[n] = {
+								["ON_CLICK"] = ch_bindings[1],
+								["ON_HOLD"] = ch_bindings[2] or ch_bindings[1],
+							}
+							has_channel_button = true
+							-- Explicit per-channel long-press action (second
+							-- command) -> mark for UI hold-dot, same rule as
+							-- plain buttons.
+							if ch_bindings[2] then
+								button_hold_map[modes[i]][sel][btn] = true
+							end
+							log.info(
+								"Adding "
+									.. ch_full_key
+									.. " = "
+									.. ch_bindings[1]
+									.. " for channel-aware button "
+									.. modes[i]
+									.. " "
+									.. sel
+									.. " "
+									.. btn
+							)
+						end
+					end
+					if has_channel_button then
+						button_map_actions[modes[i]][sel][btn]["CHANNELS"] = channels
+						is_select_context_aware = true
+					end
+				end
+
 				if bindings[1] then
 					button_map_actions[modes[i]][sel][btn]["ON_CLICK"] = bindings[1]
 					log.info("Adding " .. full_key .. " = " .. bindings[1] .. " for ON_CLICK")
@@ -213,11 +267,17 @@ function dispatch:_build_button_action_map()
 					button_map_actions[modes[i]][sel][btn]["ON_HOLD"] = on_hold_action
 					log.info("Adding " .. full_key .. " = " .. on_hold_action .. " for ON_HOLD")
 
+					-- Explicit long-press action (second command) -> mark for UI dot
+					if bindings[2] then
+						button_hold_map[modes[i]][sel][btn] = true
+					end
+
 					-- Optional long-click action (e.g. opening the knob channel list)
 					local long_key = full_key .. "_LONG_CLICK"
 					if nav_bindings[long_key] then
 						button_map_actions[modes[i]][sel][btn]["ON_LONG_CLICK"] = nav_bindings[long_key]
 						button_map_actions[modes[i]][sel][btn]["ON_HOLD"] = nav_bindings[long_key]
+						button_hold_map[modes[i]][sel][btn] = true
 						log.info(
 							"Adding " .. long_key .. " = " .. nav_bindings[long_key] .. " for ON_LONG_CLICK/ON_HOLD"
 						)
@@ -541,8 +601,20 @@ local function _trigger_button_command(button_name)
 				log.debug("Trigger long click: " .. cmds["ON_LONG_CLICK"])
 				command_once_fn(cmds["ON_LONG_CLICK"])
 			else
-				log.debug("Trigger click: " .. (cmds["ON_CLICK"] or "sim/none/none"))
-				command_once_fn(cmds["ON_CLICK"] or "sim/none/none")
+				-- Channel-aware buttons: with the channel selection list open,
+				-- a short press confirms the highlighted channel instead of
+				-- firing the click command (mirrors the O/I cf-mode confirm
+				-- rule the channel buttons replaced).
+				local sel_btn = button_map_actions[current_mode]
+					and button_map_actions[current_mode][current_selection]
+					and button_map_actions[current_mode][current_selection][button_name]
+				if channel_select_active and sel_btn and util.is_table(sel_btn["CHANNELS"]) then
+					log.debug("Channel list open: confirming selection instead of click for " .. button_name)
+					dispatch.confirm_channel_list()
+				else
+					log.debug("Trigger click: " .. (cmds["ON_CLICK"] or "sim/none/none"))
+					command_once_fn(cmds["ON_CLICK"] or "sim/none/none")
+				end
 			end
 		end
 	end)
@@ -590,18 +662,17 @@ function dispatch.resolve_button_command(button_name)
 		util.is_table(button_map_actions[current_mode][current_selection])
 		and util.is_table(button_map_actions[current_mode][current_selection][button_name])
 	then
-		if util.is_string(button_map_actions[current_mode][current_selection][button_name]["ON_CLICK"]) then
-			cmd = button_map_actions[current_mode][current_selection][button_name]
-		elseif
-			current_switch_mode == "up"
-			and util.is_string(button_map_actions[current_mode][current_selection][button_name]["UP"]["ON_CLICK"])
-		then
-			cmd = button_map_actions[current_mode][current_selection][button_name]["UP"]
-		elseif
-			current_switch_mode == "down"
-			and util.is_string(button_map_actions[current_mode][current_selection][button_name]["DOWN"]["ON_CLICK"])
-		then
-			cmd = button_map_actions[current_mode][current_selection][button_name]["DOWN"]
+		local sel_btn = button_map_actions[current_mode][current_selection][button_name]
+		if util.is_table(sel_btn["CHANNELS"]) then
+			-- Channel-aware button: fire the command of the active knob channel
+			local idx = channel_current[current_mode] and channel_current[current_mode][current_selection] or 1
+			cmd = sel_btn["CHANNELS"][idx] or sel_btn["CHANNELS"][1] or "sim/none/none"
+		elseif util.is_string(sel_btn["ON_CLICK"]) then
+			cmd = sel_btn
+		elseif current_switch_mode == "up" and util.is_string(sel_btn["UP"]["ON_CLICK"]) then
+			cmd = sel_btn["UP"]
+		elseif current_switch_mode == "down" and util.is_string(sel_btn["DOWN"]["ON_CLICK"]) then
+			cmd = sel_btn["DOWN"]
 		else
 			log.debug(
 				"Button action not found for mode="
@@ -1054,6 +1125,33 @@ end
 
 function dispatch.get_arrow_color()
 	return arrow_color
+end
+
+-- ============================================================
+-- Public: Hold Action Indicators (for UI dot)
+-- ============================================================
+
+--- Public: whether a button has an explicit long-press (hold) action.
+--- Mirrors resolve_button_command's lookup order: mode-level first,
+--- then selection-aware entries.
+function dispatch.button_has_hold(mode, sel, button_name)
+	local mode_map = button_hold_map[mode]
+	if not mode_map then
+		return false
+	end
+	-- Mode-level entries are stored as `true`, while selection sub-tables share
+	-- this same table; compare against `true` so a selection name that collides
+	-- with a button name (e.g. "VS", "IAS") is not mistaken for a hold entry.
+	if mode_map[button_name] == true then
+		return true
+	end
+	local sel_map = mode_map[sel]
+	return sel_map ~= nil and sel_map[button_name] == true
+end
+
+--- Public: whether a button is currently pressed (for UI hold color).
+function dispatch.is_button_pressed(button_name)
+	return command_state[button_name] ~= nil
 end
 
 return dispatch

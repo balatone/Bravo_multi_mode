@@ -549,6 +549,8 @@ local function build_ui_context()
 		get_led_state_for_switch = dispatch.get_rocker_switch_led,
 		vertical_spacing = 30,
 		arrow_color = dispatch.get_arrow_color(),
+		button_has_hold = dispatch.button_has_hold,
+		is_button_pressed = dispatch.is_button_pressed,
 		channel_select_active = dispatch.is_channel_select_active(),
 		channel_select_index = dispatch.get_channel_select_index(),
 		channel_labels = dispatch.get_channel_labels(cur_channel_mode, cur_channel_sel),

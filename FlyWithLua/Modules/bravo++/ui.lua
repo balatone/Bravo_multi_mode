@@ -181,7 +181,8 @@ local function draw_button(
 	text_color_int,
 	is_switch_button,
 	switch_mode,
-	arrow_color_int
+	arrow_color_int,
+	hold_dot_color
 )
 	local cx, cy = imgui.GetCursorScreenPos()
 	imgui.Dummy(width, height)
@@ -206,6 +207,15 @@ local function draw_button(
 		imgui.PopStyleColor()
 
 		current_line_y = current_line_y + line_h
+	end
+
+	-- Hold-action dot: a small dot below the label marks buttons that have
+	-- a long-press action; while held it mirrors the arrow intent colors.
+	if hold_dot_color then
+		local dot_radius = 2.5
+		local dot_x = cx + width / 2
+		local dot_y = math.min(start_text_y + text_total_height + 3, cy + height - 4)
+		imgui.DrawList_AddCircleFilled(dot_x, dot_y, dot_radius, hold_dot_color, 12)
 	end
 
 	-- Switch indicator - use a fixed font scale independent of button text
@@ -520,6 +530,7 @@ function M.build_gui(ctx)
 	local button_off_label_color = 0xFF111111
 	local button_on_label_color = 0xFFFFFFFF
 	local button_no_led_label_color = 0xFF18D1CB
+	local hold_dot_idle_color = 0xFF00FF00
 
 	imgui.NewLine()
 	imgui.SetCursorPosX(h_offset_button)
@@ -542,6 +553,20 @@ function M.build_gui(ctx)
 
 		local is_switch = (selection_switch_map[button_name] == true) or (all_switch_map[button_name] == true)
 
+		-- Hold-action dot: only for plain buttons (switches already show arrows)
+		local hold_dot_color = nil
+		if
+			not is_switch
+			and ctx.button_has_hold
+			and ctx.button_has_hold(ctx.current_mode, ctx.current_selection, button_name)
+		then
+			if ctx.is_button_pressed and ctx.is_button_pressed(button_name) then
+				hold_dot_color = ctx.arrow_color
+			else
+				hold_dot_color = hold_dot_idle_color
+			end
+		end
+
 		local current_button_x = h_offset_button + (i - 1) * (button_width + h_spacing_button)
 
 		if i == #ctx.current_buttons then
@@ -559,7 +584,8 @@ function M.build_gui(ctx)
 			button_label_color,
 			is_switch,
 			ctx.current_switch_mode,
-			ctx.arrow_color
+			ctx.arrow_color,
+			hold_dot_color
 		)
 	end
 

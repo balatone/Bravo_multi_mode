@@ -228,6 +228,10 @@ function config.validate_keys(nav_bindings, context)
 				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON")
 				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON_LED")
 				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON_LONG_CLICK")
+				-- Channel-aware button commands (resolved against the active knob channel)
+				for n = 1, 8 do
+					add_key(mode .. "_" .. selection .. "_" .. button_label .. "_CH" .. n .. "_BUTTON")
+				end
 				for _, ud_mode in ipairs(up_down_modes) do
 					add_key(
 						mode .. "_" .. selection .. "_" .. button_label .. "_" .. string.upper(ud_mode) .. "_BUTTON"

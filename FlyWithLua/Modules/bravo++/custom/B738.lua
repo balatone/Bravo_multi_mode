@@ -176,6 +176,59 @@ create_command(
 )
 
 --------------------------------------
+---- Audio volumes - RADIO MIC page knob channels
+----
+---- The Zibo exposes the receiver volumes as writable datarefs only
+---- (there are no volume commands). All five live under
+---- laminar/B738/comm/; the range is 0..1 and one knob tick is 1/20
+---- of the range (0.05). The knob channel popup picks the active
+---- volume (VHF1, VHF2, NAV1, NAV2, MKR); see the b738.cfg RADIO
+---- *_VS_CHn_* keys.
+---- NOTE: fo_audio_vol_* / obs_audio_vol_* (FO / observer panel knob
+---- positions) exist but are intentionally unused: both MIC pages
+---- drive the captain-side volumes.
+--------------------------------------
+
+local volume_defs = {
+	{ name = "com1", label = "VHF1" },
+	{ name = "com2", label = "VHF2" },
+	{ name = "nav1", label = "NAV1" },
+	{ name = "nav2", label = "NAV2" },
+	{ name = "mark", label = "MKR" },
+}
+
+local volume_steps = {}
+
+function handle_audio_volume(name, direction)
+	local step = volume_steps[name]
+	if step then
+		step(direction)
+	else
+		log.warning("Audio volume: unknown volume '" .. tostring(name) .. "'")
+	end
+end
+
+for _, def in ipairs(volume_defs) do
+	volume_steps[def.name] =
+		stepper.make("laminar/B738/comm/audio_vol_" .. def.name, 0.05, 0.0, 1.0, def.label .. " volume")
+
+	create_command(
+		"FlyWithLua/Bravo++/b738/audio_vol_" .. def.name .. "_up",
+		"RADIO: increase " .. def.label .. " audio volume",
+		"handle_audio_volume('" .. def.name .. "', 1)",
+		"",
+		""
+	)
+	create_command(
+		"FlyWithLua/Bravo++/b738/audio_vol_" .. def.name .. "_down",
+		"RADIO: decrease " .. def.label .. " audio volume",
+		"handle_audio_volume('" .. def.name .. "', -1)",
+		"",
+		""
+	)
+end
+
+--------------------------------------
 ---- Battery master switch toggle - SYS_1 ELEC slot 1
 --------------------------------------
 ---- The Zibo battery switch is a simple ON/OFF switch. switch/battery_up

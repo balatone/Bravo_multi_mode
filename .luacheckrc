@@ -141,6 +141,7 @@ globals = {
 	-- so they are enumerated explicitly)
 	"handle_aft_cab_temp_down",
 	"handle_aft_cab_temp_up",
+	"handle_audio_volume",
 	"handle_battery_toggle",
 	"handle_cabin_heat_down",
 	"handle_cabin_heat_up",
