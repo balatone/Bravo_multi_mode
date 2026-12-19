@@ -30,13 +30,13 @@ local MapBuilder = {}
 ------------------------------------------------------------------------
 
 --- Check whether a mode should use config bindings or defaults.
---- MCP mode only uses bindings when an explicit binding exists;
+--- MCP/AUTO modes only use bindings when an explicit binding exists;
 --- all other modes always prefer bindings (falling back to defaults).
 local function should_use_bindings(mode, key, nav_bindings)
-	if mode ~= "MCP" then
+	if mode ~= "MCP" and mode ~= "AUTO" then
 		return true
 	end
-	-- For MCP: use bindings only if the specific key exists
+	-- For MCP/AUTO: use bindings only if the specific key exists
 	return nav_bindings[key] ~= nil
 end
 

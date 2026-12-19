@@ -178,16 +178,15 @@ function config.validate_keys(nav_bindings, context)
 	end
 	add_key("MODES") -- Mark 'MODES' as a valid key to prevent it from being flagged as 'invalid' if it exists.
 
-	-- **Step 2: Check for _SELECTOR_LABELS for each declared mode**
-	-- This loop will only execute if 'modes' contains actual mode names (i.e., 'MODES' was properly defined).
+	-- **Step 2: Whitelist <MODE>_SELECTOR_LABELS for each declared mode**
+	-- Selector labels are optional: a mode that omits them falls back to the
+	-- default selector ring in the map builder (mapbuilder.lua). So we only
+	-- recognize the key as valid when it appears. The sole hard requirement
+	-- on modes is a non-empty MODES (Step 1); a misspelled mode name is still
+	-- caught by the invalid-key whitelist built from MODES below.
 	if #modes > 0 then
 		for _, mode in ipairs(modes) do
-			local selector_label_key = mode .. "_SELECTOR_LABELS"
-			add_key(selector_label_key) -- Mark this specific selector label key as valid if it appears.
-			if mode ~= "MCP" and not nav_bindings[selector_label_key] then
-				table.insert(missing_required_keys, selector_label_key)
-				validation_failed = true
-			end
+			add_key(mode .. "_SELECTOR_LABELS")
 		end
 	end
 
