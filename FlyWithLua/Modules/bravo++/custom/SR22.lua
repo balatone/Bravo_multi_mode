@@ -1,4 +1,5 @@
 local log = require("bravo++.log")
+local stepper = require("bravo++.stepper")
 
 -- **************************************************************
 -- Custom dataref commands for the Laminar Cirrus SR22
@@ -21,35 +22,10 @@ end
 ---- Cabin heat
 --------------------------------------
 
-local cabin_heat_last_click_time = 0
-local cabin_heat_debounce_delay = 0.04 -- Time in seconds
-local cabin_heat_dataref = dataref_table("laminar/sr22/temp_control")
-local cabin_heat_min = 0.0
-local cabin_heat_max = 1.0
-local increment = 0.075
-local boost_factor = 1
+local cabin_heat_step = stepper.make("laminar/sr22/temp_control", 0.075, 0.0, 1.0, "Cabin heat")
 
 function handle_cabin_heat_up()
-	local current_time = os.clock()
-	local diff = current_time - cabin_heat_last_click_time
-
-	log.debug("Cabin pressure up")
-	local current_value = tonumber(cabin_heat_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_heat_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting cabin pressure up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value <= cabin_heat_max then
-		cabin_heat_dataref[0] = new_value
-	else
-		cabin_heat_dataref[0] = cabin_heat_max
-	end
-	log.debug("New cabin pressure value: " .. new_value)
-	cabin_heat_last_click_time = current_time
+	cabin_heat_step(1)
 end
 
 create_command(
@@ -61,26 +37,7 @@ create_command(
 )
 
 function handle_cabin_heat_down()
-	local current_time = os.clock()
-	local diff = current_time - cabin_heat_last_click_time
-
-	log.debug("Cabin pressure down")
-	local current_value = tonumber(cabin_heat_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_heat_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting cabin pressure down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value >= cabin_heat_min then
-		cabin_heat_dataref[0] = new_value -- This updates the dataref
-	else
-		cabin_heat_dataref[0] = cabin_heat_min
-	end
-	log.debug("New cabin pressure value: " .. new_value)
-	cabin_heat_last_click_time = current_time
+	cabin_heat_step(-1)
 end
 
 create_command(

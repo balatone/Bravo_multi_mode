@@ -1,4 +1,5 @@
 local log = require("bravo++.log")
+local stepper = require("bravo++.stepper")
 
 -- **************************************************************
 -- Custom dataref commands for the Zibo 737-800 (b738.acf)
@@ -26,36 +27,13 @@ end
 
 --------------------------------------
 ---- MCP Vertical Speed (VS) dial
+---- (vvi_dial_fpm is a 2-element array; [0] = pilot side)
 --------------------------------------
 
-local vs_last_click_time = 0
-local vs_debounce_delay = 0.04 -- Time in seconds
-local vs_dataref = dataref_table("sim/cockpit2/autopilot/vvi_dial_fpm")
-local vs_min = -5000
-local vs_max = 5000
-local increment = 100.0
-local boost_factor = 1
+local vs_step = stepper.make("sim/cockpit2/autopilot/vvi_dial_fpm", 100.0, -5000, 5000, "VS dial")
 
 function handle_vs_up()
-	local current_time = os.clock()
-	local diff = current_time - vs_last_click_time
-
-	log.debug("VS dial up")
-	local current_value = tonumber(vs_dataref[0]) or 0
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < vs_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting VS dial up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value > vs_max then
-		new_value = vs_max
-	end
-	vs_dataref[0] = new_value
-	log.debug("New VS dial value: " .. new_value)
-	vs_last_click_time = current_time
+	vs_step(1)
 end
 
 create_command(
@@ -67,25 +45,7 @@ create_command(
 )
 
 function handle_vs_down()
-	local current_time = os.clock()
-	local diff = current_time - vs_last_click_time
-
-	log.debug("VS dial down")
-	local current_value = tonumber(vs_dataref[0]) or 0
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < vs_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting VS dial down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value < vs_min then
-		new_value = vs_min
-	end
-	vs_dataref[0] = new_value
-	log.debug("New VS dial value: " .. new_value)
-	vs_last_click_time = current_time
+	vs_step(-1)
 end
 
 create_command(
@@ -97,50 +57,12 @@ create_command(
 )
 
 --------------------------------------
----- Generic knob stepper
-----
----- Zibo has no commands for the cabin temperature rheostats or the
----- pressurization landing-altitude knob, so these are driven by
----- stepping the underlying datarefs directly.
---------------------------------------
-
-local function make_stepper(dataref_name, increment, min_value, max_value, log_name)
-	local dr = dataref_table(dataref_name)
-	local last_click_time = 0
-
-	local function step(direction)
-		if dr == nil then
-			log.warning(log_name .. ": dataref " .. dataref_name .. " not found - command disabled")
-			return
-		end
-		local current_time = os.clock()
-		local diff = current_time - last_click_time
-		local current_value = tonumber(dr[0]) or 0
-		local delta = increment
-		if diff < vs_debounce_delay then
-			delta = increment * boost_factor
-		end
-		local new_value = current_value + direction * delta
-		if new_value > max_value then
-			new_value = max_value
-		end
-		if new_value < min_value then
-			new_value = min_value
-		end
-		dr[0] = new_value
-		log.debug(log_name .. " new value: " .. new_value)
-		last_click_time = current_time
-	end
-
-	return step
-end
-
---------------------------------------
 ---- Cabin temperature (CONT cab zone rheostat) - SYS_3 pos 1 knob
 ---- NOTE: writability of this rheostat is UNVERIFIED in DataRefTool.
+---- (All steppers below use the shared bravo++.stepper module.)
 --------------------------------------
 
-local cabin_temp_step = make_stepper("laminar/B738/air/cont_cab_temp/rheostat", 0.1, 0.0, 1.0, "Cabin temp")
+local cabin_temp_step = stepper.make("laminar/B738/air/cont_cab_temp/rheostat", 0.1, 0.0, 1.0, "Cabin temp")
 
 function handle_cabin_temp_up()
 	cabin_temp_step(1)
@@ -171,7 +93,7 @@ create_command(
 ---- NOTE: writability of these rheostats is UNVERIFIED in DataRefTool.
 --------------------------------------
 
-local fwd_cab_temp_step = make_stepper("laminar/B738/air/fwd_cab_temp/rheostat", 0.1, 0.0, 1.0, "Fwd cab temp")
+local fwd_cab_temp_step = stepper.make("laminar/B738/air/fwd_cab_temp/rheostat", 0.1, 0.0, 1.0, "Fwd cab temp")
 
 function handle_fwd_cab_temp_up()
 	fwd_cab_temp_step(1)
@@ -197,7 +119,7 @@ create_command(
 	""
 )
 
-local aft_cab_temp_step = make_stepper("laminar/B738/air/aft_cab_temp/rheostat", 0.1, 0.0, 1.0, "Aft cab temp")
+local aft_cab_temp_step = stepper.make("laminar/B738/air/aft_cab_temp/rheostat", 0.1, 0.0, 1.0, "Aft cab temp")
 
 function handle_aft_cab_temp_up()
 	aft_cab_temp_step(1)
@@ -227,7 +149,7 @@ create_command(
 ---- Pressurization landing altitude - SYS_3 pos 3 knob
 --------------------------------------
 
-local landing_alt_step = make_stepper("laminar/B738/pressurization/knobs/landing_alt", 500, -1000, 20000, "Landing alt")
+local landing_alt_step = stepper.make("laminar/B738/pressurization/knobs/landing_alt", 500, -1000, 20000, "Landing alt")
 
 function handle_landing_alt_up()
 	landing_alt_step(1)

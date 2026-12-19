@@ -16,14 +16,14 @@ local com2_freq = dataref_table("sim/cockpit2/radios/actuators/com2_frequency_hz
 local com2_stby_freq = dataref_table("sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833")
 
 function handle_swap_com1()
-    log.info("swap com1")
+	log.info("swap com1")
 	local tmp = com1_freq[0]
 	com1_freq[0] = com1_stby_freq[0]
 	com1_stby_freq[0] = tmp
 end
 
 function handle_swap_com2()
-    log.info("swap com2")
+	log.info("swap com2")
 	local tmp = com2_freq[0]
 	com2_freq[0] = com2_stby_freq[0]
 	com2_stby_freq[0] = tmp

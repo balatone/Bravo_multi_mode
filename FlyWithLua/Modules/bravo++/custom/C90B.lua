@@ -1,4 +1,5 @@
 local log = require("bravo++.log")
+local stepper = require("bravo++.stepper")
 
 -- **************************************************************
 -- Custom dataref commands for the Laminar King Air C90B
@@ -21,35 +22,11 @@ end
 ---- Cabin pressure
 --------------------------------------
 
-local cabin_pressure_last_click_time = 0
-local cabin_pressure_debounce_delay = 0.04 -- Time in seconds
-local cabin_pressure_dataref = dataref_table("sim/cockpit2/pressurization/actuators/cabin_altitude_ft")
-local cabin_pressure_min = -1000
-local cabin_pressure_max = 10000
-local increment = 120.0
-local boost_factor = 1
+local cabin_pressure_step =
+	stepper.make("sim/cockpit2/pressurization/actuators/cabin_altitude_ft", 120.0, -1000, 10000, "Cabin pressure")
 
 function handle_cabin_pressure_up()
-	local current_time = os.clock()
-	local diff = current_time - cabin_pressure_last_click_time
-
-	log.debug("Cabin pressure up")
-	local current_value = tonumber(cabin_pressure_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_pressure_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting cabin pressure up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value <= cabin_pressure_max then
-		cabin_pressure_dataref[0] = new_value
-	else
-		cabin_pressure_dataref[0] = cabin_pressure_max
-	end
-	log.debug("New cabin pressure value: " .. new_value)
-	cabin_pressure_last_click_time = current_time
+	cabin_pressure_step(1)
 end
 
 create_command(
@@ -61,26 +38,7 @@ create_command(
 )
 
 function handle_cabin_pressure_down()
-	local current_time = os.clock()
-	local diff = current_time - cabin_pressure_last_click_time
-
-	log.debug("Cabin pressure down")
-	local current_value = tonumber(cabin_pressure_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_pressure_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting cabin pressure down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value >= cabin_pressure_min then
-		cabin_pressure_dataref[0] = new_value -- This updates the dataref
-	else
-		cabin_pressure_dataref[0] = cabin_pressure_min
-	end
-	log.debug("New cabin pressure value: " .. new_value)
-	cabin_pressure_last_click_time = current_time
+	cabin_pressure_step(-1)
 end
 
 create_command(
@@ -95,35 +53,11 @@ create_command(
 ---- Cabin pressure rate
 --------------------------------------
 
-local cabin_pressure_rate_last_click_time = 0
-local cabin_pressure_rate_debounce_delay = 0.04 -- Time in seconds
-local cabin_pressure_rate_dataref = dataref_table("sim/cockpit2/pressurization/actuators/cabin_vvi_fpm")
-local cabin_pressure_rate_min = 250
-local cabin_pressure_rate_max = 2500
-local increment = 150.0
-local boost_factor = 1
+local cabin_pressure_rate_step =
+	stepper.make("sim/cockpit2/pressurization/actuators/cabin_vvi_fpm", 150.0, 250, 2500, "Cabin pressure rate")
 
 function handle_cabin_pressure_rate_up()
-	local current_time = os.clock()
-	local diff = current_time - cabin_pressure_rate_last_click_time
-
-	log.debug("Cabin pressure rate up")
-	local current_value = tonumber(cabin_pressure_rate_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_pressure_rate_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting cabin pressure rate up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value <= cabin_pressure_rate_max then
-		cabin_pressure_rate_dataref[0] = new_value
-	else
-		cabin_pressure_rate_dataref[0] = cabin_pressure_rate_max
-	end
-	log.debug("New cabin pressure rate value: " .. new_value)
-	cabin_pressure_rate_last_click_time = current_time
+	cabin_pressure_rate_step(1)
 end
 
 create_command(
@@ -135,26 +69,7 @@ create_command(
 )
 
 function handle_cabin_pressure_rate_down()
-	local current_time = os.clock()
-	local diff = current_time - cabin_pressure_rate_last_click_time
-
-	log.debug("Cabin pressure rate down")
-	local current_value = tonumber(cabin_pressure_rate_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_pressure_rate_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting cabin pressure rate down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value >= cabin_pressure_rate_min then
-		cabin_pressure_rate_dataref[0] = new_value -- This updates the dataref
-	else
-		cabin_pressure_rate_dataref[0] = cabin_pressure_rate_min
-	end
-	log.debug("New cabin pressure rate value: " .. new_value)
-	cabin_pressure_rate_last_click_time = current_time
+	cabin_pressure_rate_step(-1)
 end
 
 create_command(
@@ -167,37 +82,20 @@ create_command(
 
 --------------------------------------
 ---- Decision height
+---- (boost_factor 10: rapid presses step 10 ft instead of 1 ft)
 --------------------------------------
 
-local decision_height_last_click_time = 0
-local decision_height_debounce_delay = 0.04 -- Time in seconds
-local decision_height_dataref = dataref_table("sim/cockpit2/gauges/actuators/radio_altimeter_bug_ft_pilot")
-local decision_height_min = 0
-local decision_height_max = 10000
-local increment = 1.0
-local boost_factor = 10
+local decision_height_step = stepper.make(
+	"sim/cockpit2/gauges/actuators/radio_altimeter_bug_ft_pilot",
+	1.0,
+	0,
+	10000,
+	"Decision height",
+	{ boost_factor = 10 }
+)
 
 function handle_decision_height_up()
-	local current_time = os.clock()
-	local diff = current_time - decision_height_last_click_time
-
-	log.debug("Decision height up")
-	local current_value = tonumber(decision_height_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < decision_height_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting decision height up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value <= decision_height_max then
-		decision_height_dataref[0] = new_value
-	else
-		decision_height_dataref[0] = decision_height_max
-	end
-	log.debug("New decision height value: " .. new_value)
-	decision_height_last_click_time = current_time
+	decision_height_step(1)
 end
 
 create_command(
@@ -209,26 +107,7 @@ create_command(
 )
 
 function handle_decision_height_down()
-	local current_time = os.clock()
-	local diff = current_time - decision_height_last_click_time
-
-	log.debug("Decision height down")
-	local current_value = tonumber(decision_height_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < decision_height_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting decision height down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value >= decision_height_min then
-		decision_height_dataref[0] = new_value -- This updates the dataref
-	else
-		decision_height_dataref[0] = decision_height_min
-	end
-	log.debug("New decision height value: " .. new_value)
-	decision_height_last_click_time = current_time
+	decision_height_step(-1)
 end
 
 create_command(
@@ -241,37 +120,20 @@ create_command(
 
 --------------------------------------
 ---- Cabin temperature
+---- (slower debounce 0.2 s, boost_factor 2: the dial is coarse)
 --------------------------------------
 
-local cabin_temperature_last_click_time = 0
-local cabin_temperature_debounce_delay = 0.2 -- Time in seconds
-local cabin_temperature_dataref = dataref_table("laminar/c90/airCon/dial/cabin_temp")
-local cabin_temperature_min = 0
-local cabin_temperature_max = 1
-local increment = 0.01
-local boost_factor = 2
+local cabin_temperature_step = stepper.make(
+	"laminar/c90/airCon/dial/cabin_temp",
+	0.01,
+	0,
+	1,
+	"Cabin temperature",
+	{ debounce_delay = 0.2, boost_factor = 2 }
+)
 
 function handle_cabin_temperature_up()
-	local current_time = os.clock()
-	local diff = current_time - cabin_temperature_last_click_time
-
-	log.debug("Cabin temperature up")
-	local current_value = tonumber(cabin_temperature_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_temperature_debounce_delay then
-		new_value = current_value + increment * boost_factor
-		log.debug("Boosting cabin temperature up")
-	else
-		new_value = current_value + increment
-	end
-	if new_value <= cabin_temperature_max then
-		cabin_temperature_dataref[0] = new_value
-	else
-		cabin_temperature_dataref[0] = cabin_temperature_max
-	end
-	log.debug("New cabin temperature value: " .. new_value)
-	cabin_temperature_last_click_time = current_time
+	cabin_temperature_step(1)
 end
 
 create_command(
@@ -283,26 +145,7 @@ create_command(
 )
 
 function handle_cabin_temperature_down()
-	local current_time = os.clock()
-	local diff = current_time - cabin_temperature_last_click_time
-
-	log.debug("Cabin temperature down")
-	local current_value = tonumber(cabin_temperature_dataref[0])
-	local new_value
-	log.debug("Time since last call: " .. diff)
-	if diff < cabin_temperature_debounce_delay then
-		new_value = current_value - increment * boost_factor
-		log.debug("Boosting cabin temperature down")
-	else
-		new_value = current_value - increment
-	end
-	if new_value >= cabin_temperature_min then
-		cabin_temperature_dataref[0] = new_value -- This updates the dataref
-	else
-		cabin_temperature_dataref[0] = cabin_temperature_min
-	end
-	log.debug("New cabin temperature value: " .. new_value)
-	cabin_temperature_last_click_time = current_time
+	cabin_temperature_step(-1)
 end
 
 create_command(
