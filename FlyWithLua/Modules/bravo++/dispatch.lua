@@ -62,8 +62,13 @@ local trim_boost_window = 0.2
 local command_state = {}
 local arrow_color = 0xFF00FF00
 
--- Tracks which buttons have an explicit long-press (hold) action (for UI dot)
+-- Tracks which buttons have an explicit long-press (hold) action (for UI dot).
+-- button_hold_map[mode][sel][btn] holds selection-aware marks; mode-level
+-- (ALT-selection) marks live in button_mode_hold_map[mode][btn] so a mode-level
+-- scalar can never collide with a selection name ("ALT", "VS", ...) sharing the
+-- same key namespace.
 local button_hold_map = {}
+local button_mode_hold_map = {}
 
 -- Thresholds (set from config during init)
 local long_click_threshold = 0.5
@@ -140,6 +145,7 @@ end
 function dispatch:_build_button_action_map()
 	button_map_actions = {}
 	button_hold_map = {}
+	button_mode_hold_map = {}
 	button_is_switch_map = {}
 
 	local up_down = { "UP", "DOWN" }
@@ -147,6 +153,7 @@ function dispatch:_build_button_action_map()
 	for i = 1, #modes do
 		button_map_actions[modes[i]] = {}
 		button_hold_map[modes[i]] = {}
+		button_mode_hold_map[modes[i]] = {}
 		button_is_switch_map[modes[i]] = {}
 		button_is_switch_map[modes[i]]["ALL"] = {}
 
@@ -175,7 +182,7 @@ function dispatch:_build_button_action_map()
 
 					-- Explicit long-press action (second command) -> mark for UI dot
 					if bindings[2] then
-						button_hold_map[modes[i]][btn] = true
+						button_mode_hold_map[modes[i]][btn] = true
 					end
 				elseif sel == "ALT" and not nav_bindings[modes[i] .. "_" .. btn .. "_BUTTON"] then
 					-- ALT buttons with UP/DOWN switch behavior
@@ -1135,18 +1142,18 @@ end
 --- Mirrors resolve_button_command's lookup order: mode-level first,
 --- then selection-aware entries.
 function dispatch.button_has_hold(mode, sel, button_name)
-	local mode_map = button_hold_map[mode]
-	if not mode_map then
-		return false
-	end
-	-- Mode-level entries are stored as `true`, while selection sub-tables share
-	-- this same table; compare against `true` so a selection name that collides
-	-- with a button name (e.g. "VS", "IAS") is not mistaken for a hold entry.
-	if mode_map[button_name] == true then
+	-- Mode-level (ALT-selection) marks live in their own map, so they cannot
+	-- collide with selection names ("ALT", "VS", ...) in the selection map.
+	local mode_map = button_mode_hold_map[mode]
+	if mode_map and mode_map[button_name] then
 		return true
 	end
-	local sel_map = mode_map[sel]
-	return sel_map ~= nil and sel_map[button_name] == true
+	local mode_sel_map = button_hold_map[mode]
+	local sel_map = mode_sel_map and mode_sel_map[sel]
+	if type(sel_map) ~= "table" then
+		return false
+	end
+	return sel_map[button_name] == true
 end
 
 --- Public: whether a button is currently pressed (for UI hold color).
