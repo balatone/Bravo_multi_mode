@@ -285,3 +285,129 @@ create_command(
 	"",
 	""
 )
+
+--------------------------------------
+---- Rocker switches: state-aware parking brake & fuel cutoff
+--------------------------------------
+---- The Bravo rocker switches are state devices: flipping to UP should
+---- always END in the up state, and flipping to DOWN should always END
+---- in the down state, no matter what state the control was in before.
+---- The old wiring fired sim/flight_controls/brakes_toggle_max in both
+---- directions for the parking brake - a blind toggle that flips the
+---- brake the wrong way when it is already in the target state.
+---- Approach: read the state dataref fresh on every flip and fire the
+---- corresponding set/release command only when the state does not
+---- already match the rocker direction.
+----
+---- State datarefs (semantics verified against the Zibo cockpit .obj
+---- animations, FMOD sound conditions and the zibomod xlua scripts):
+----   laminar/B738/parking_brake_pos      0 = released, 1 = set
+----   laminar/B738/engine/mixture_ratio1  0 = cutoff,  1 = idle
+----   laminar/B738/engine/mixture_ratio2  0 = cutoff,  1 = idle
+----
+---- Commands:
+----   sim/flight_controls/brakes_toggle_max - the proven parking-brake
+----   toggle. The absolute-looking brakes_max / brakes_regular are HOLD
+----   commands per X-Plane Commands.txt ("Hold brakes maximum/regular"),
+----   so the toggle is fired conditionally on the state instead.
+----   laminar/B738/engine/mixtureN_idle / _cutoff (B738_Commands.txt)
+--------------------------------------
+
+local function read_b738_dataref(name)
+	local dr = dataref_table(name)
+	if dr == nil then
+		return nil
+	end
+	return tonumber(dr[0])
+end
+
+local function fire_b738_command(cmd, what)
+	local ok, err = pcall(command_once, cmd)
+	if not ok then
+		log.warning(what .. ": command_once failed for " .. cmd .. ": " .. tostring(err))
+		return false
+	end
+	log.info(what .. ": fired command " .. cmd)
+	return true
+end
+
+---- Rocker 1: parking brake. UP = set, DOWN = release.
+---- brakes_toggle_max is the only set/release mechanism for the Zibo
+---- parking brake, so it is fired conditionally: only when the current
+---- state does not already match the rocker direction.
+function handle_park_brake_set()
+	local pos = read_b738_dataref("laminar/B738/parking_brake_pos")
+	if pos == nil then
+		log.warning("Park brake set: cannot read laminar/B738/parking_brake_pos")
+		return
+	end
+	if pos > 0 then
+		log.info("Park brake set: already set, no action")
+		return
+	end
+	fire_b738_command("sim/flight_controls/brakes_toggle_max", "Park brake set")
+end
+
+function handle_park_brake_release()
+	local pos = read_b738_dataref("laminar/B738/parking_brake_pos")
+	if pos == nil then
+		log.warning("Park brake release: cannot read laminar/B738/parking_brake_pos")
+		return
+	end
+	if pos == 0 then
+		log.info("Park brake release: already released, no action")
+		return
+	end
+	fire_b738_command("sim/flight_controls/brakes_toggle_max", "Park brake release")
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/park_brake_set",
+	"SYS: b738 parking brake set (state-aware rocker)",
+	"handle_park_brake_set()",
+	"",
+	""
+)
+create_command(
+	"FlyWithLua/Bravo++/b738/park_brake_release",
+	"SYS: b738 parking brake release (state-aware rocker)",
+	"handle_park_brake_release()",
+	"",
+	""
+)
+
+---- Rockers 3/4: fuel cutoff levers (mixture). UP = idle (run), DOWN = cutoff.
+function handle_mixture_set(engine, direction)
+	-- engine: 1 or 2; direction: "up" (to idle) or "down" (to cutoff)
+	local ratio = read_b738_dataref("laminar/B738/engine/mixture_ratio" .. engine)
+	if ratio == nil then
+		log.warning("Mixture " .. engine .. ": cannot read laminar/B738/engine/mixture_ratio" .. engine)
+		return
+	end
+	local at_idle = ratio > 0.5
+	if direction == "up" then
+		if at_idle then
+			log.info("Mixture " .. engine .. ": already at idle, no action")
+			return
+		end
+		fire_b738_command("laminar/B738/engine/mixture" .. engine .. "_idle", "Mixture " .. engine .. " up")
+	else
+		if not at_idle then
+			log.info("Mixture " .. engine .. ": already at cutoff, no action")
+			return
+		end
+		fire_b738_command("laminar/B738/engine/mixture" .. engine .. "_cutoff", "Mixture " .. engine .. " down")
+	end
+end
+
+for _, engine in ipairs({ 1, 2 }) do
+	for _, dir in ipairs({ "up", "down" }) do
+		create_command(
+			"FlyWithLua/Bravo++/b738/mixture" .. engine .. "_" .. dir,
+			"SYS: b738 mixture " .. engine .. " " .. dir .. " (state-aware rocker)",
+			"handle_mixture_set(" .. engine .. ", '" .. dir .. "')",
+			"",
+			""
+		)
+	end
+end
