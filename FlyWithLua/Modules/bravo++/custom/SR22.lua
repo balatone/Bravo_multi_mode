@@ -35,7 +35,7 @@ function handle_cabin_heat_up()
 
 	log.debug("Cabin pressure up")
 	local current_value = tonumber(cabin_heat_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_heat_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -66,7 +66,7 @@ function handle_cabin_heat_down()
 
 	log.debug("Cabin pressure down")
 	local current_value = tonumber(cabin_heat_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_heat_debounce_delay then
 		new_value = current_value - increment * boost_factor

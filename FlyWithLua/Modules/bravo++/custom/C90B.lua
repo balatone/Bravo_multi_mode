@@ -35,7 +35,7 @@ function handle_cabin_pressure_up()
 
 	log.debug("Cabin pressure up")
 	local current_value = tonumber(cabin_pressure_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_pressure_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -66,7 +66,7 @@ function handle_cabin_pressure_down()
 
 	log.debug("Cabin pressure down")
 	local current_value = tonumber(cabin_pressure_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_pressure_debounce_delay then
 		new_value = current_value - increment * boost_factor
@@ -109,7 +109,7 @@ function handle_cabin_pressure_rate_up()
 
 	log.debug("Cabin pressure rate up")
 	local current_value = tonumber(cabin_pressure_rate_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_pressure_rate_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -140,7 +140,7 @@ function handle_cabin_pressure_rate_down()
 
 	log.debug("Cabin pressure rate down")
 	local current_value = tonumber(cabin_pressure_rate_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_pressure_rate_debounce_delay then
 		new_value = current_value - increment * boost_factor
@@ -183,7 +183,7 @@ function handle_decision_height_up()
 
 	log.debug("Decision height up")
 	local current_value = tonumber(decision_height_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < decision_height_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -214,7 +214,7 @@ function handle_decision_height_down()
 
 	log.debug("Decision height down")
 	local current_value = tonumber(decision_height_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < decision_height_debounce_delay then
 		new_value = current_value - increment * boost_factor
@@ -257,7 +257,7 @@ function handle_cabin_temperature_up()
 
 	log.debug("Cabin temperature up")
 	local current_value = tonumber(cabin_temperature_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_temperature_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -288,7 +288,7 @@ function handle_cabin_temperature_down()
 
 	log.debug("Cabin temperature down")
 	local current_value = tonumber(cabin_temperature_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < cabin_temperature_debounce_delay then
 		new_value = current_value - increment * boost_factor

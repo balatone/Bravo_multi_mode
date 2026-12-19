@@ -35,7 +35,7 @@ function handle_rudder_trim_right()
 
 	log.debug("Rudder trim right")
 	local current_value = tonumber(rudder_trim_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < rudder_trim_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -66,7 +66,7 @@ function handle_rudder_trim_left()
 
 	log.debug("Rudder trim left")
 	local current_value = tonumber(rudder_trim_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < rudder_trim_debounce_delay then
 		new_value = current_value - increment * boost_factor
@@ -103,7 +103,7 @@ function handle_left_cowl_up()
 
 	log.debug("Left cowl up")
 	local current_value = tonumber(left_cowl_flap_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < left_cowl_flap_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -129,7 +129,7 @@ function handle_left_cowl_down()
 	log.debug("Left cowl down")
 	local current_value = tonumber(left_cowl_flap_dataref[0])
 	log.debug("current_value = " .. tostring(current_value))
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < left_cowl_flap_debounce_delay then
 		new_value = current_value - increment * boost_factor
@@ -166,7 +166,7 @@ function handle_right_cowl_up()
 
 	log.debug("right cowl up")
 	local current_value = tonumber(right_cowl_flap_dataref[1])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < right_cowl_flap_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -192,7 +192,7 @@ function handle_right_cowl_down()
 	log.debug("right cowl down")
 	local current_value = tonumber(right_cowl_flap_dataref[1])
 	log.debug("current_value = " .. tostring(current_value))
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < right_cowl_flap_debounce_delay then
 		new_value = current_value - increment * boost_factor

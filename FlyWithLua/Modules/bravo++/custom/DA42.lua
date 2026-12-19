@@ -35,7 +35,7 @@ function handle_rudder_trim_right()
 
 	log.debug("Rudder trim right")
 	local current_value = tonumber(rudder_trim_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < rudder_trim_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -66,7 +66,7 @@ function handle_rudder_trim_left()
 
 	log.debug("Rudder trim left")
 	local current_value = tonumber(rudder_trim_dataref[0])
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < rudder_trim_debounce_delay then
 		new_value = current_value - increment * boost_factor

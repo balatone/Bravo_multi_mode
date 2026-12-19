@@ -132,9 +132,6 @@ local dispatch = require("bravo++.dispatch")
 local HID_INPUT_DEBUG = false
 bravo_debug.enable(HID_INPUT_DEBUG)
 
--- Detect Windows vs POSIX (package.config first char == directory separator)
-local is_windows = (package.config and package.config:sub(1, 1) == "\\")
-
 local bravo = hid_open(0x294B, 0x1901) -- Honeycomb Bravo VID/PID
 
 -- Exit immediately if the Bravo device cannot be opened. Simulated mode removed.
@@ -199,7 +196,6 @@ end
 -- Forward declarations for locals that are referenced before their definitions.
 -- (We keep only FlyWithLua string-callback entrypoints global.)
 local get_button_led_state
-local get_led_state_for_switch
 local prime_button_led_states_for_mode_change
 local handle_led_changes
 
@@ -465,8 +461,7 @@ dispatch.init(nav_bindings, {
 -- Twist knob action map and rocker switch LED states are now managed by dispatch module.
 
 local current_buttons = default_button_labels
-local vertical_spacing = 30
-local height = 150
+local height
 
 if #switch_map_labels > 0 then
 	height = 40 * 4 + 20
@@ -562,7 +557,7 @@ local function build_ui_context()
 	}
 end
 
-dispatch_callbacks.build_bravo_gui = function(wnd, x, y)
+dispatch_callbacks.build_bravo_gui = function(_, _, _)
 	local t = profiler.start("build_gui")
 	ui.build_gui(build_ui_context())
 	profiler.stop("build_gui", t)
@@ -571,26 +566,21 @@ function build_bravo_gui(wnd, x, y)
 	return bravo_dispatch("build_bravo_gui", wnd, x, y)
 end
 
-local function on_close_floating_window_impl(my_floating_wnd)
+local function on_close_floating_window_impl(_)
 	ui.on_close({ hid_close_fn = hid_close, bravo = bravo })
 end
 
 dispatch_callbacks.on_close_floating_window = on_close_floating_window_impl
 
 -- Global wrapper for FlyWithLua float window callback
-function on_close_floating_window(my_floating_wnd)
-	return bravo_dispatch("on_close_floating_window", my_floating_wnd)
+function on_close_floating_window(closed_wnd)
+	return bravo_dispatch("on_close_floating_window", closed_wnd)
 end
 
 --------------------------------------------------------------
 --- CREATE THE FUNCTIONS FOR REFRESHING THE MODE AND SELECTOR
 --------------------------------------------------------------
--- Track the selector index locally.
--- (Previously this leaked as a global because it was assigned before being declared local.)
-local selector_index = 1
-
 local function set_current_selector(idx)
-	selector_index = idx
 	dispatch.set_selector_index(idx, function()
 		prime_button_led_states_for_mode_change()
 		led_state_modified = true
@@ -809,9 +799,9 @@ for i = 1, 7 do
 
 	local func_down_name = "rocker_switch" .. i .. "_down"
 
-	local dataref = "FlyWithLua/Bravo++/" .. func_down_name
-	local description = "Bravo++ command for rocker switch" .. i .. " when it is positioned down"
-	local command = string.format("bravo_dispatch('rocker_switch', %d, 'DOWN')", i)
+	dataref = "FlyWithLua/Bravo++/" .. func_down_name
+	description = "Bravo++ command for rocker switch" .. i .. " when it is positioned down"
+	command = string.format("bravo_dispatch('rocker_switch', %d, 'DOWN')", i)
 	log.debug("dataref: " .. dataref)
 	log.debug("description: " .. description)
 	log.debug("command: " .. command)
@@ -961,7 +951,7 @@ local function __bravo_debug_tap(report)
 	-- log.debug('BRAVO TAP REPORT: ' .. table.concat(hex, ' '))
 	append_raw_log(line)
 end
-local __bravo_tap_id = nil
+local __bravo_tap_id = nil -- luacheck: ignore 231 (holds the debug subscription)
 if HID_INPUT_DEBUG then
 	__bravo_tap_id = bravo_hid.subscribe(__bravo_debug_tap)
 end
@@ -1251,7 +1241,8 @@ local function send_hid_data()
 		end
 	end
 
-	local bytes_written = hid_send_filled_feature_report(bravo, 0, 65, data[1], data[2], data[3], data[4]) -- 65 = 1 byte (report ID) + 64 bytes (data)
+	-- 65 = 1 byte (report ID) + 64 bytes (data)
+	local bytes_written = hid_send_filled_feature_report(bravo, 0, 65, data[1], data[2], data[3], data[4])
 
 	if bytes_written == 65 then
 		led_state_modified = false
@@ -1348,10 +1339,6 @@ for i = 1, 7 do
 	end
 end
 
-get_led_state_for_switch = function(switch_label)
-	return dispatch.get_rocker_switch_led(switch_label) or false
-end
-
 local function handle_rocker_switch_led_changes()
 	-- Iterate through the predefined rocker switch labels (SWITCH1_LED, SWITCH2_LED, etc.)
 	-- `switch_map_leds` stores the `dataref_table` objects, `switch_map_leds_cond` stores the condition,
@@ -1402,15 +1389,15 @@ for i = 1, #annunciator_labels do
 		annunciator_map_leds[annunciator_labels[i]] = {}
 		annunciator_map_leds_cond[annunciator_labels[i]] = {}
 		local idx = 1
-		local key = annunciator_labels[i] .. "_" .. tostring(idx) .. "_LED"
-		-- logMsg("key: " .. key)
-		while util.is_string(nav_bindings[key]) do
-			local binding = util.create_table(nav_bindings[key])
+		local led_key = annunciator_labels[i] .. "_" .. tostring(idx) .. "_LED"
+		-- logMsg("led_key: " .. led_key)
+		while util.is_string(nav_bindings[led_key]) do
+			local binding = util.create_table(nav_bindings[led_key])
 			annunciator_map_leds[annunciator_labels[i]][idx] = dataref_table(binding[1])
-			annunciator_map_leds_cond[annunciator_labels[i]] = config.compile_condition(binding[2], key)
+			annunciator_map_leds_cond[annunciator_labels[i]] = config.compile_condition(binding[2], led_key)
 			idx = idx + 1
-			key = annunciator_labels[i] .. "_" .. tostring(idx) .. "_LED"
-			-- logMsg("key: " .. key)
+			led_key = annunciator_labels[i] .. "_" .. tostring(idx) .. "_LED"
+			-- logMsg("led_key: " .. led_key)
 		end
 	end
 end
@@ -1436,7 +1423,8 @@ local function handle_button_led_changes()
 		local led_state_for_button = nil
 		local button_label = default_button_labels[i]
 
-		-- log.debug("Before if: [" .. dispatch.get_current_mode() .. "][" .. dispatch.get_current_selection() .. "][" .. button_label .. "]")
+		-- log.debug("Before if: [" .. dispatch.get_current_mode() .. "]["
+		--	.. dispatch.get_current_selection() .. "][" .. button_label .. "]")
 		if util.is_table(button_map_leds[dispatch.get_current_mode()]["ALL"]) then
 			local dataref = button_map_leds[dispatch.get_current_mode()]["ALL"][button_label]
 			if dataref ~= nil then
@@ -1610,7 +1598,8 @@ local last_call = os.clock()
 local function do_more_often(func_to_execute, description, interval_seconds)
 	local current_time = os.clock()
 	-- Check if enough time has passed since the last successful call
-	-- The condition (current_time - last_call) >= interval_seconds correctly calculates elapsed time [Conversation History]
+	-- The condition (current_time - last_call) >= interval_seconds correctly
+	-- calculates elapsed time
 	if (current_time - last_call) >= interval_seconds then
 		-- Execute the passed function, with its given source name for error logging
 		try_catch(func_to_execute, description)

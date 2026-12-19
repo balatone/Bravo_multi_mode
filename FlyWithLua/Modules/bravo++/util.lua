@@ -72,7 +72,9 @@ function util.create_table(value_string)
 		log.error(
 			"Error: "
 				.. value_string
-				.. " is not a valid comma-separated value. Make sure the values only contain alpha-numeric and non-special characters. If you want a blank value, use one or more spaces."
+				.. " is not a valid comma-separated value. Make sure the values only contain "
+				.. "alpha-numeric and non-special characters. If you want a blank value, "
+				.. "use one or more spaces."
 		)
 	end
 	return value_table

@@ -42,7 +42,7 @@ function handle_vs_up()
 
 	log.debug("VS dial up")
 	local current_value = tonumber(vs_dataref[0]) or 0
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < vs_debounce_delay then
 		new_value = current_value + increment * boost_factor
@@ -72,7 +72,7 @@ function handle_vs_down()
 
 	log.debug("VS dial down")
 	local current_value = tonumber(vs_dataref[0]) or 0
-	local new_value = current_value
+	local new_value
 	log.debug("Time since last call: " .. diff)
 	if diff < vs_debounce_delay then
 		new_value = current_value - increment * boost_factor

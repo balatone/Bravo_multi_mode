@@ -173,6 +173,11 @@ globals = {
 	"handle_transponder_vfr_code",
 	"handle_vs_down",
 	"handle_vs_up",
+	-- Other string-referenced callbacks (do_every_frame / do_often / create_command)
+	"BravoDatarefMonitor_sample",
+	"G1000_COM_STDBY_detect_aircraft_change",
+	"toggle_transponder_vfr_code",
+
 	-- Project globals (defined in BravoMultiMode.lua, consumed by modules)
 	"bravo_dispatch",
 	"build_bravo_gui",
