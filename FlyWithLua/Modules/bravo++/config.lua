@@ -192,10 +192,16 @@ function config.validate_keys(nav_bindings, context)
 	end
 
 	-- Button Labels: MODE_SELECTION_BUTTON_LABELS
+	add_key("KNOB_CHANNEL_TIMEOUT")
 	for _, mode in ipairs(modes) do
 		for _, selection in ipairs(default_selections) do
 			add_key(mode .. "_" .. selection .. "_BUTTON_LABELS")
 			add_key(mode .. "_" .. selection .. "_KNOB_LABELS")
+			add_key(mode .. "_" .. selection .. "_CHANNEL_LABELS")
+			for n = 1, 8 do
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_UP")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_DOWN")
+			end
 		end
 	end
 
@@ -218,6 +224,7 @@ function config.validate_keys(nav_bindings, context)
 			for _, selection in ipairs(default_selections) do
 				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON")
 				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON_LED")
+				add_key(mode .. "_" .. selection .. "_" .. button_label .. "_BUTTON_LONG_CLICK")
 				for _, ud_mode in ipairs(up_down_modes) do
 					add_key(
 						mode .. "_" .. selection .. "_" .. button_label .. "_" .. string.upper(ud_mode) .. "_BUTTON"

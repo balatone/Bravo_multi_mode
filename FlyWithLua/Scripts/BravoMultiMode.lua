@@ -424,7 +424,6 @@ if not keys_valid or not values_valid then
 	return
 end
 
-
 -----------------------------------------------------
 --- Unified mapping initialization via MapBuilder
 -----------------------------------------------------
@@ -532,6 +531,9 @@ local function build_ui_context()
 		end
 	end
 
+	local cur_channel_mode = dispatch.get_current_mode()
+	local cur_channel_sel = dispatch.get_current_selection()
+
 	return {
 		current_mode = dispatch.get_current_mode(),
 		current_selection = dispatch.get_current_selection(),
@@ -552,6 +554,11 @@ local function build_ui_context()
 		get_led_state_for_switch = dispatch.get_rocker_switch_led,
 		vertical_spacing = 30,
 		arrow_color = dispatch.get_arrow_color(),
+		channel_select_active = dispatch.is_channel_select_active(),
+		channel_select_index = dispatch.get_channel_select_index(),
+		channel_labels = dispatch.get_channel_labels(cur_channel_mode, cur_channel_sel),
+		current_channel = dispatch.get_current_channel(cur_channel_mode, cur_channel_sel),
+		window_height = height,
 	}
 end
 
@@ -708,6 +715,31 @@ create_command(
 	"",
 	""
 )
+
+-- Function to open the knob channel selection list (long-press O/I button)
+local function channel_list_open()
+	return try_catch(function()
+		dispatch.open_channel_list()
+	end, "channel_list_open")
+end
+
+dispatch_callbacks.channel_list_open = channel_list_open
+
+create_command(
+	"FlyWithLua/Bravo++/channel_list_open",
+	"Bravo++ opens the knob channel selection list",
+	"bravo_dispatch('channel_list_open')", -- Call Lua function when pressed
+	"",
+	""
+)
+
+-- Function to auto-cancel the channel selection list after its timeout
+local function channel_select_tick()
+	dispatch.tick_channel_select()
+end
+
+dispatch_callbacks.channel_select_tick = channel_select_tick
+do_every_frame("bravo_dispatch('channel_select_tick')")
 
 -- Function to cycle through up/down switch modes
 local function cycle_switch_mode()

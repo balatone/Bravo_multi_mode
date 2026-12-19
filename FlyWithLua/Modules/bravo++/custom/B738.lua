@@ -121,8 +121,12 @@ local function make_stepper(dataref_name, increment, min_value, max_value, log_n
 			delta = increment * boost_factor
 		end
 		local new_value = current_value + direction * delta
-		if new_value > max_value then new_value = max_value end
-		if new_value < min_value then new_value = min_value end
+		if new_value > max_value then
+			new_value = max_value
+		end
+		if new_value < min_value then
+			new_value = min_value
+		end
 		dr[0] = new_value
 		log.debug(log_name .. " new value: " .. new_value)
 		last_click_time = current_time
@@ -158,6 +162,63 @@ create_command(
 	"FlyWithLua/Bravo++/b738/cabin_temp_down",
 	"SYS: decrease cabin temperature (CONT cab rheostat)",
 	"handle_cabin_temp_down()",
+	"",
+	""
+)
+
+--------------------------------------
+---- Forward / Aft cabin temperature (zone rheostats) - SYS_3 pos 1 knob
+---- NOTE: writability of these rheostats is UNVERIFIED in DataRefTool.
+--------------------------------------
+
+local fwd_cab_temp_step = make_stepper("laminar/B738/air/fwd_cab_temp/rheostat", 0.1, 0.0, 1.0, "Fwd cab temp")
+
+function handle_fwd_cab_temp_up()
+	fwd_cab_temp_step(1)
+end
+
+function handle_fwd_cab_temp_down()
+	fwd_cab_temp_step(-1)
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/fwd_cab_temp_up",
+	"SYS: increase forward cabin temperature (FWD cab rheostat)",
+	"handle_fwd_cab_temp_up()",
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/fwd_cab_temp_down",
+	"SYS: decrease forward cabin temperature (FWD cab rheostat)",
+	"handle_fwd_cab_temp_down()",
+	"",
+	""
+)
+
+local aft_cab_temp_step = make_stepper("laminar/B738/air/aft_cab_temp/rheostat", 0.1, 0.0, 1.0, "Aft cab temp")
+
+function handle_aft_cab_temp_up()
+	aft_cab_temp_step(1)
+end
+
+function handle_aft_cab_temp_down()
+	aft_cab_temp_step(-1)
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/aft_cab_temp_up",
+	"SYS: increase aft cabin temperature (AFT cab rheostat)",
+	"handle_aft_cab_temp_up()",
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/aft_cab_temp_down",
+	"SYS: decrease aft cabin temperature (AFT cab rheostat)",
+	"handle_aft_cab_temp_down()",
 	"",
 	""
 )

@@ -35,6 +35,15 @@ local button_is_switch_map = {} -- [mode][ALL|selection][label] -> boolean
 local twist_knob_map_actions = {} -- [mode][selection][direction] -> action
 local rocker_switch_led_states = {}
 
+-- Knob channel state (selections with more than two knob channels)
+local channel_map_labels = {} -- [mode][selection] -> {label1, label2, ...}
+local channel_map_actions = {} -- [mode][selection][n] -> {UP, DOWN}
+local channel_current = {} -- [mode][selection] -> n (remembered per selection)
+local channel_select_active = false
+local channel_select_index = 1 -- highlighted row while the selection list is open
+local channel_select_open_time = 0
+local channel_select_timeout = 4.0
+
 -- Mode/switch state (mirrored from bravo++.state but kept local for fast access)
 local current_mode = nil
 local current_selection = nil
@@ -106,6 +115,11 @@ function dispatch.init(bindings, ctx)
 
 	log.info("Initializing twist knob action map...")
 	dispatch:_build_twist_knob_action_map()
+
+	channel_select_timeout = tonumber(nav_bindings.KNOB_CHANNEL_TIMEOUT) or 4.0
+
+	log.info("Initializing knob channel map...")
+	dispatch:_build_channel_map()
 
 	log.info("Dispatch module initialized.")
 end
@@ -199,6 +213,16 @@ function dispatch:_build_button_action_map()
 					button_map_actions[modes[i]][sel][btn]["ON_HOLD"] = on_hold_action
 					log.info("Adding " .. full_key .. " = " .. on_hold_action .. " for ON_HOLD")
 
+					-- Optional long-click action (e.g. opening the knob channel list)
+					local long_key = full_key .. "_LONG_CLICK"
+					if nav_bindings[long_key] then
+						button_map_actions[modes[i]][sel][btn]["ON_LONG_CLICK"] = nav_bindings[long_key]
+						button_map_actions[modes[i]][sel][btn]["ON_HOLD"] = nav_bindings[long_key]
+						log.info(
+							"Adding " .. long_key .. " = " .. nav_bindings[long_key] .. " for ON_LONG_CLICK/ON_HOLD"
+						)
+					end
+
 					is_select_context_aware = true
 				else
 					-- Selection-aware buttons with UP/DOWN switch behavior
@@ -288,6 +312,51 @@ function dispatch:_build_twist_knob_action_map()
 	end
 end
 
+function dispatch:_build_channel_map()
+	channel_map_labels = {}
+	channel_map_actions = {}
+	channel_current = {}
+
+	for i = 1, #modes do
+		channel_map_labels[modes[i]] = {}
+		channel_map_actions[modes[i]] = {}
+		channel_current[modes[i]] = {}
+
+		for j = 1, #default_selections do
+			local sel = default_selections[j]
+			local key = modes[i] .. "_" .. sel
+			local labels = util.is_string(nav_bindings[key .. "_CHANNEL_LABELS"])
+					and util.create_table(nav_bindings[key .. "_CHANNEL_LABELS"])
+				or nil
+
+			if labels and #labels >= 2 then
+				channel_map_labels[modes[i]][sel] = labels
+				channel_map_actions[modes[i]][sel] = {}
+				channel_current[modes[i]][sel] = 1
+
+				for n = 1, #labels do
+					channel_map_actions[modes[i]][sel][n] = {
+						UP = nav_bindings[key .. "_CH" .. n .. "_UP"],
+						DOWN = nav_bindings[key .. "_CH" .. n .. "_DOWN"],
+					}
+					log.info(
+						"Channel "
+							.. key
+							.. " CH"
+							.. n
+							.. " '"
+							.. labels[n]
+							.. "' UP="
+							.. tostring(channel_map_actions[modes[i]][sel][n].UP)
+							.. " DOWN="
+							.. tostring(channel_map_actions[modes[i]][sel][n].DOWN)
+					)
+				end
+			end
+		end
+	end
+end
+
 -- ============================================================
 -- Public: State Accessors/Mutators
 -- ============================================================
@@ -297,6 +366,7 @@ function dispatch.get_current_mode()
 end
 
 function dispatch.set_current_mode(m)
+	dispatch.cancel_channel_list(true)
 	current_mode = m
 end
 
@@ -305,6 +375,7 @@ function dispatch.get_current_selection()
 end
 
 function dispatch.set_current_selection(s)
+	dispatch.cancel_channel_list(true)
 	current_selection = s
 end
 
@@ -326,6 +397,7 @@ end
 
 --- Cycle to the next mode (up)
 function dispatch.cycle_mode_up()
+	dispatch.cancel_channel_list(true)
 	local index = util.find(modes, current_mode)
 	index = (index % #modes) + 1
 	current_mode = modes[index]
@@ -334,14 +406,27 @@ end
 
 --- Cycle to the previous mode (down)
 function dispatch.cycle_mode_down()
+	dispatch.cancel_channel_list(true)
 	local index = util.find(modes, current_mode)
 	index = ((index - 2) % #modes) + 1
 	current_mode = modes[index]
 	return current_mode
 end
 
---- Toggle between outer/inner cf mode
+--- Toggle between outer/inner cf mode.
+--- On channel-aware selections the O/I button short-press confirms an open
+--- channel selection list instead of toggling the cf mode.
 function dispatch.cycle_cf_mode()
+	if channel_select_active then
+		dispatch.confirm_channel_list()
+		return current_cf_mode
+	end
+
+	if dispatch.is_channel_aware(current_mode, current_selection) then
+		-- No outer/inner rings on channel-aware selections: nothing to toggle.
+		return current_cf_mode
+	end
+
 	local outer_inner_modes = { "outer", "inner" }
 	local index = util.find(outer_inner_modes, current_cf_mode)
 	index = (index % #outer_inner_modes) + 1
@@ -383,6 +468,7 @@ function dispatch.set_selector_index(idx, on_update)
 	local new_label = selection_map_labels[current_mode][idx]
 	if new_label and new_label ~= dispatch._get_current_selection_label() then
 		dispatch._set_current_selection_label(new_label)
+		dispatch.cancel_channel_list(true)
 		current_selection = default_selections[idx]
 		if on_update then
 			on_update()
@@ -584,14 +670,31 @@ end
 
 --- Execute twist knob increase (clockwise)
 function dispatch.knob_increase()
-	local current_action
-
 	if mode_select then
-		current_action = mode_select_command
-	else
-		current_action = twist_knob_map_actions[current_mode]
-			and twist_knob_map_actions[current_mode][current_selection]
+		command_once_fn(mode_select_command["UP"])
+		return
 	end
+
+	-- Channel selection list open: knob scrolls the highlighted row
+	if channel_select_active then
+		dispatch.channel_select_move(1)
+		return
+	end
+
+	-- Channel-aware selection: knob drives the currently selected channel
+	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
+	if channel_action then
+		local idx = channel_current[current_mode][current_selection] or 1
+		if channel_action[idx] and channel_action[idx]["UP"] then
+			command_once_fn(channel_action[idx]["UP"])
+		else
+			log.debug("No UP action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
+		end
+		return
+	end
+
+	local current_action = twist_knob_map_actions[current_mode]
+		and twist_knob_map_actions[current_mode][current_selection]
 
 	if not current_action then
 		return
@@ -611,14 +714,31 @@ end
 
 --- Execute twist knob decrease (counter-clockwise)
 function dispatch.knob_decrease()
-	local current_action
-
 	if mode_select then
-		current_action = mode_select_command
-	else
-		current_action = twist_knob_map_actions[current_mode]
-			and twist_knob_map_actions[current_mode][current_selection]
+		command_once_fn(mode_select_command["DOWN"])
+		return
 	end
+
+	-- Channel selection list open: knob scrolls the highlighted row
+	if channel_select_active then
+		dispatch.channel_select_move(-1)
+		return
+	end
+
+	-- Channel-aware selection: knob drives the currently selected channel
+	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
+	if channel_action then
+		local idx = channel_current[current_mode][current_selection] or 1
+		if channel_action[idx] and channel_action[idx]["DOWN"] then
+			command_once_fn(channel_action[idx]["DOWN"])
+		else
+			log.debug("No DOWN action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
+		end
+		return
+	end
+
+	local current_action = twist_knob_map_actions[current_mode]
+		and twist_knob_map_actions[current_mode][current_selection]
 
 	if not current_action then
 		return
@@ -633,6 +753,118 @@ function dispatch.knob_decrease()
 		command_once_fn(current_action["INNER"]["DOWN"])
 	else
 		log.debug("No DOWN action for twist knob.")
+	end
+end
+
+-- ============================================================
+-- Public: Knob Channel Selection List
+-- ============================================================
+
+--- Number of knob channels configured for a mode/selection (0 if none).
+function dispatch.get_channel_count(mode, sel)
+	local labels = channel_map_labels[mode] and channel_map_labels[mode][sel]
+	return labels and #labels or 0
+end
+
+--- True if the mode/selection uses the knob channel system.
+function dispatch.is_channel_aware(mode, sel)
+	return dispatch.get_channel_count(mode, sel) >= 2
+end
+
+--- Channel label list for a mode/selection, or nil.
+function dispatch.get_channel_labels(mode, sel)
+	return channel_map_labels[mode] and channel_map_labels[mode][sel] or nil
+end
+
+--- Currently selected channel index for a mode/selection, or nil.
+function dispatch.get_current_channel(mode, sel)
+	return channel_current[mode] and channel_current[mode][sel] or nil
+end
+
+function dispatch.is_channel_select_active()
+	return channel_select_active
+end
+
+function dispatch.get_channel_select_index()
+	return channel_select_index
+end
+
+--- Open the channel selection list (idempotent; safe for begin+end double fire).
+function dispatch.open_channel_list()
+	if channel_select_active or mode_select then
+		return
+	end
+
+	local count = dispatch.get_channel_count(current_mode, current_selection)
+	if count < 2 then
+		return
+	end
+
+	channel_select_active = true
+	channel_select_index = channel_current[current_mode][current_selection] or 1
+	channel_select_open_time = os.clock()
+	log.info(
+		"Knob channel list opened for "
+			.. current_mode
+			.. " "
+			.. current_selection
+			.. " (highlight CH"
+			.. channel_select_index
+			.. ", timeout "
+			.. channel_select_timeout
+			.. "s)"
+	)
+end
+
+--- Confirm the highlighted channel and close the list.
+function dispatch.confirm_channel_list()
+	if not channel_select_active then
+		return
+	end
+
+	channel_current[current_mode][current_selection] = channel_select_index
+	channel_select_active = false
+	log.info(
+		"Knob channel list confirmed: CH"
+			.. channel_select_index
+			.. " ("
+			.. (channel_map_labels[current_mode][current_selection][channel_select_index] or "?")
+			.. ")"
+	)
+end
+
+--- Close the list without confirming. Pass silent=true to skip logging.
+function dispatch.cancel_channel_list(silent)
+	if not channel_select_active then
+		return
+	end
+
+	channel_select_active = false
+	if not silent then
+		log.info("Knob channel list cancelled")
+	end
+end
+
+--- Scroll the highlighted row by delta (+1/-1) with wrap-around.
+function dispatch.channel_select_move(delta)
+	if not channel_select_active then
+		return
+	end
+
+	local count = dispatch.get_channel_count(current_mode, current_selection)
+	if count < 1 then
+		return
+	end
+
+	channel_select_index = ((channel_select_index - 1 + delta) % count) + 1
+	channel_select_open_time = os.clock() -- keep the list alive while scrolling
+end
+
+--- Per-frame tick: auto-cancel the list after the timeout.
+function dispatch.tick_channel_select()
+	if channel_select_active and (os.clock() - channel_select_open_time) > channel_select_timeout then
+		log.info("Knob channel list timed out - cancelling")
+		dispatch.cancel_channel_list(true)
 	end
 end
 

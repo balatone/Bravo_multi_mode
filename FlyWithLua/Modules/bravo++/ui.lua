@@ -254,7 +254,9 @@ local function draw_knob(
 	current_cf_mode,
 	current_cf_mode_upper,
 	twist_knob_map_actions,
-	twist_knob_map_labels
+	twist_knob_map_labels,
+	center_text_override,
+	channel_aware
 )
 	local outer_outline_color = 0xFF222222
 	local inner_outline_color = 0xFF222222
@@ -285,45 +287,136 @@ local function draw_knob(
 		end
 	end
 
+	if channel_aware then
+		outer_color = highlight_color
+		outer_outline_color = highlight_outline_color
+		inner_color = highlight_color
+		inner_outline_color = highlight_outline_color
+	end
+
 	imgui.DrawList_AddCircle(centerX, centerY, outerRad, outer_outline_color, segments, thickness)
 	imgui.DrawList_AddCircleFilled(centerX, centerY, outerRad, outer_color, segments)
 	imgui.DrawList_AddCircle(centerX, centerY, innerRad, inner_outline_color, segments, thickness)
 	imgui.DrawList_AddCircleFilled(centerX, centerY, innerRad, inner_color, segments)
 
-	if util.is_table(twist_knob_map_labels[current_mode]) then
-		local text_to_display = nil
-		if util.is_table(twist_knob_map_labels[current_mode][current_selection]) then
-			text_to_display = twist_knob_map_labels[current_mode][current_selection][current_cf_mode_upper]
-		elseif util.is_string(twist_knob_map_labels[current_mode][current_selection]) then
-			text_to_display = twist_knob_map_labels[current_mode][current_selection]
-		end
+	local text_to_display = center_text_override
 
-		if text_to_display ~= nil then
-			local knob_text_max_width = innerRad * 2
-			local knob_text_max_height = innerRad * 2
-
-			local wrapped_lines, text_total_height, final_font_scale =
-				get_scaled_wrapped_text(text_to_display, knob_text_max_width, knob_text_max_height, 0.6)
-
-			imgui.SetWindowFontScale(final_font_scale)
-
-			local start_text_y = centerY - text_total_height / 2
-
-			local current_line_y = start_text_y
-			for _, line in ipairs(wrapped_lines) do
-				local line_w, line_h = imgui.CalcTextSize(line)
-				local line_draw_x = centerX - line_w / 2
-
-				imgui.SetCursorPosX(line_draw_x)
-				imgui.SetCursorPosY(current_line_y)
-
-				draw_label(line, line_w, line_h, knob_text_color)
-
-				current_line_y = current_line_y + line_h
+	if text_to_display == nil and util.is_table(twist_knob_map_labels[current_mode]) then
+		if text_to_display == nil then
+			if util.is_table(twist_knob_map_labels[current_mode][current_selection]) then
+				text_to_display = twist_knob_map_labels[current_mode][current_selection][current_cf_mode_upper]
+			elseif util.is_string(twist_knob_map_labels[current_mode][current_selection]) then
+				text_to_display = twist_knob_map_labels[current_mode][current_selection]
 			end
-
-			imgui.SetWindowFontScale(1.0)
 		end
+	end
+
+	if text_to_display ~= nil then
+		local knob_text_max_width = innerRad * 2
+		local knob_text_max_height = innerRad * 2
+
+		local wrapped_lines, text_total_height, final_font_scale =
+			get_scaled_wrapped_text(text_to_display, knob_text_max_width, knob_text_max_height, 0.6)
+
+		imgui.SetWindowFontScale(final_font_scale)
+
+		local start_text_y = centerY - text_total_height / 2
+
+		local current_line_y = start_text_y
+		for _, line in ipairs(wrapped_lines) do
+			local line_w, line_h = imgui.CalcTextSize(line)
+			local line_draw_x = centerX - line_w / 2
+
+			imgui.SetCursorPosX(line_draw_x)
+			imgui.SetCursorPosY(current_line_y)
+
+			draw_label(line, line_w, line_h, knob_text_color)
+
+			current_line_y = current_line_y + line_h
+		end
+
+		imgui.SetWindowFontScale(1.0)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Internal: Knob Channel Selection Popup
+-- ---------------------------------------------------------------------------
+
+--- Draw the transient channel selection list as an opaque overlay anchored
+--- left of the knob graphic. 4 rows are visible; the list scrolls as a
+--- moving window when there are more channels.
+local function draw_channel_select_popup(ctx)
+	if not ctx.channel_select_active then
+		return
+	end
+
+	local labels = ctx.channel_labels
+	if not labels or #labels < 2 then
+		return
+	end
+
+	local knob_center_x = 505
+	local knob_center_y = 75
+	local knob_outer_radius = 36
+
+	local visible_rows = math.min(#labels, 4)
+	local row_height = 20
+	local pad = 6
+
+	-- Measure the widest label to size the box
+	local max_text_width = 0
+	for _, label in ipairs(labels) do
+		local w = imgui.CalcTextSize(label)
+		if w > max_text_width then
+			max_text_width = w
+		end
+	end
+
+	local box_w = math.min(max_text_width + 2 * pad + 16, 240)
+	local box_h = visible_rows * row_height + 2 * pad
+
+	local win_h = ctx.window_height or 140
+	local box_x = knob_center_x - knob_outer_radius - 8 - box_w
+	local box_y = knob_center_y - box_h / 2
+	if box_x < 4 then
+		box_x = 4
+	end
+	if box_y < 4 then
+		box_y = 4
+	end
+	if box_y + box_h > win_h - 4 then
+		box_y = win_h - 4 - box_h
+	end
+
+	-- Opaque background + green frame
+	imgui.DrawList_AddRectFilled(box_x, box_y, box_x + box_w, box_y + box_h, 0xF0181818, 0, 0)
+	imgui.DrawList_AddRect(box_x, box_y, box_x + box_w, box_y + box_h, 0xFF00FF00, 0, 2, 0)
+
+	-- Moving window: keep the highlighted row visible
+	local start_idx = 1
+	if #labels > visible_rows then
+		start_idx = math.max(1, math.min(ctx.channel_select_index - 1, #labels - visible_rows + 1))
+	end
+
+	for row = 0, visible_rows - 1 do
+		local idx = start_idx + row
+		if idx > #labels then
+			break
+		end
+
+		local row_y = box_y + pad + row * row_height
+		local is_highlighted = (idx == ctx.channel_select_index)
+
+		if is_highlighted then
+			imgui.DrawList_AddRectFilled(box_x + 3, row_y, box_x + box_w - 3, row_y + row_height - 2, 0x6600FF00, 0, 0)
+		end
+
+		local text_w, text_h = imgui.CalcTextSize(labels[idx])
+		imgui.SetCursorScreenPos(box_x + (box_w - text_w) / 2, row_y + (row_height - text_h) / 2 - 1)
+		imgui.PushStyleColor(imgui.constant.Col.Text, is_highlighted and 0xFFFFFFFF or 0xFF999999)
+		imgui.TextUnformatted(labels[idx])
+		imgui.PopStyleColor()
 	end
 end
 
@@ -490,6 +583,19 @@ function M.build_gui(ctx)
 	local num_segments = 32
 	local outline_thickness = 2
 
+	-- Channel-aware selections show the selected (or highlighted) channel
+	-- label in the knob centre instead of the static knob labels.
+	local channel_center_text = nil
+	local channel_aware = false
+	if ctx.channel_labels and #ctx.channel_labels >= 2 then
+		channel_aware = true
+		if ctx.channel_select_active then
+			channel_center_text = ctx.channel_labels[ctx.channel_select_index]
+		else
+			channel_center_text = ctx.channel_labels[ctx.current_channel or 1]
+		end
+	end
+
 	draw_knob(
 		graphic_center_x,
 		graphic_center_y,
@@ -502,8 +608,13 @@ function M.build_gui(ctx)
 		ctx.current_cf_mode,
 		ctx.current_cf_mode_upper,
 		ctx.twist_knob_map_actions,
-		ctx.twist_knob_map_labels
+		ctx.twist_knob_map_labels,
+		channel_center_text,
+		channel_aware
 	)
+
+	-- ---- Channel selection popup (transient overlay) -------------------------
+	draw_channel_select_popup(ctx)
 end
 
 --- Called when the floating window is closed.  *ctx* may contain a
