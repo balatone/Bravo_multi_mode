@@ -460,7 +460,6 @@ dispatch.init(nav_bindings, {
 
 -- Twist knob action map and rocker switch LED states are now managed by dispatch module.
 
-local current_buttons = default_button_labels
 local height
 
 if #switch_map_labels > 0 then
@@ -752,23 +751,6 @@ create_command(
 	"",
 	""
 )
-
-local function set_current_buttons()
-	if button_map_labels[dispatch.get_current_mode()][dispatch.get_current_selection()] ~= nil then
-		current_buttons = button_map_labels[dispatch.get_current_mode()][dispatch.get_current_selection()]
-	end
-end
-
-local function set_current_buttons_task()
-	local t = profiler.start("set_current_buttons")
-	set_current_buttons()
-	profiler.stop("set_current_buttons", t)
-end
-
-dispatch_callbacks.set_current_buttons_task = set_current_buttons_task
-
--- Update the currently available buttons
-do_every_frame("bravo_dispatch('set_current_buttons_task')")
 
 --------------------------------------
 ---- ROCKER SWITCHES

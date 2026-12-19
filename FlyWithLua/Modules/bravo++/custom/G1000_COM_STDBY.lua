@@ -16,6 +16,7 @@ local com1_freq = dataref_table("sim/cockpit2/radios/actuators/com1_frequency_hz
 local com1_stby_freq = dataref_table("sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833")
 local com2_freq = dataref_table("sim/cockpit2/radios/actuators/com2_frequency_hz_833")
 local com2_stby_freq = dataref_table("sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833")
+local total_flight_time = dataref_table("sim/time/total_flight_time_sec")
 
 local FLAG_PFD_COM2 = 0x01
 local FLAG_MFD_COM2 = 0x02
@@ -80,7 +81,7 @@ function G1000_COM_STDBY_detect_aircraft_change()
 	end
 	last_poll_time = now
 
-	local current_flight_time = get("sim/time/total_flight_time_sec") or 0
+	local current_flight_time = total_flight_time and total_flight_time[0] or 0
 
 	-- First run — save the flight time for future comparison
 	if not saved_flight_time then

@@ -11,8 +11,10 @@ end
 
 local xpdr_code = dataref_table("sim/cockpit2/radios/actuators/transponder_code")
 
-local lat = get("sim/flightmodel/position/latitude")
-local lon = get("sim/flightmodel/position/longitude")
+local lat_dr = dataref_table("sim/flightmodel/position/latitude")
+local lon_dr = dataref_table("sim/flightmodel/position/longitude")
+local lat = lat_dr[0]
+local lon = lon_dr[0]
 
 local function is_in_north_america()
 	return lat > 7 and lat < 85 and lon < -52 and lon > -168
