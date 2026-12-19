@@ -430,7 +430,7 @@ local built = MapBuilder.build(
 	default_selections,
 	default_button_labels,
 	no_button_labels,
-	default_selections -- used as fallback selector labels for AUTO mode
+	default_selections -- used as fallback selector labels for MCP mode
 )
 
 local selection_map_labels = built.selection_map_labels
@@ -485,7 +485,7 @@ local conceptual_mode_order = {} -- Stores unique conceptual names in the order 
 local conceptual_name_seen = {} -- Helper to track if a conceptual name has been added to order
 
 for i = 1, #modes do
-	local name_conceptual = util.get_name_before_index(modes[i]) -- Get the base name, e.g., "AUTO" from "AUTO_2"
+	local name_conceptual = util.get_name_before_index(modes[i]) -- Get the base name, e.g., "MCP" from "MCP_2"
 	if not conceptual_name_seen[name_conceptual] then
 		table.insert(conceptual_mode_order, name_conceptual) -- Add unique conceptual name to maintain order
 		conceptual_name_seen[name_conceptual] = true
@@ -553,6 +553,8 @@ local function build_ui_context()
 		channel_select_index = dispatch.get_channel_select_index(),
 		channel_labels = dispatch.get_channel_labels(cur_channel_mode, cur_channel_sel),
 		current_channel = dispatch.get_current_channel(cur_channel_mode, cur_channel_sel),
+		channel_has_inner = dispatch.channel_has_inner(cur_channel_mode, cur_channel_sel),
+		channel_ring_label = dispatch.get_channel_ring_label(cur_channel_mode, cur_channel_sel),
 		window_height = height,
 	}
 end

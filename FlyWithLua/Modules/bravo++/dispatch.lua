@@ -335,9 +335,16 @@ function dispatch:_build_channel_map()
 				channel_current[modes[i]][sel] = 1
 
 				for n = 1, #labels do
+					local inner_up = nav_bindings[key .. "_CH" .. n .. "_INNER_UP"]
+					local inner_down = nav_bindings[key .. "_CH" .. n .. "_INNER_DOWN"]
+					local knob_labels = util.is_string(nav_bindings[key .. "_CH" .. n .. "_KNOB_LABELS"])
+							and util.create_table(nav_bindings[key .. "_CH" .. n .. "_KNOB_LABELS"])
+						or nil
 					channel_map_actions[modes[i]][sel][n] = {
 						UP = nav_bindings[key .. "_CH" .. n .. "_UP"],
 						DOWN = nav_bindings[key .. "_CH" .. n .. "_DOWN"],
+						INNER = (inner_up or inner_down) and { UP = inner_up, DOWN = inner_down } or nil,
+						LABELS = knob_labels,
 					}
 					log.info(
 						"Channel "
@@ -350,6 +357,10 @@ function dispatch:_build_channel_map()
 							.. tostring(channel_map_actions[modes[i]][sel][n].UP)
 							.. " DOWN="
 							.. tostring(channel_map_actions[modes[i]][sel][n].DOWN)
+							.. " INNER="
+							.. tostring(channel_map_actions[modes[i]][sel][n].INNER ~= nil)
+							.. " LABELS="
+							.. tostring(channel_map_actions[modes[i]][sel][n].LABELS ~= nil)
 					)
 				end
 			end
@@ -414,8 +425,11 @@ function dispatch.cycle_mode_down()
 end
 
 --- Toggle between outer/inner cf mode.
---- On channel-aware selections the O/I button short-press confirms an open
---- channel selection list instead of toggling the cf mode.
+--- On channel-aware selections the O/I button short-press first confirms an
+--- open channel selection list; otherwise it toggles the ring only when the
+--- currently selected channel defines inner commands. Channels without inner
+--- commands ignore the toggle. The ring state is global: the last toggled
+--- ring persists across selections and modes.
 function dispatch.cycle_cf_mode()
 	if channel_select_active then
 		dispatch.confirm_channel_list()
@@ -423,8 +437,10 @@ function dispatch.cycle_cf_mode()
 	end
 
 	if dispatch.is_channel_aware(current_mode, current_selection) then
-		-- No outer/inner rings on channel-aware selections: nothing to toggle.
-		return current_cf_mode
+		if not dispatch.channel_has_inner(current_mode, current_selection) then
+			-- Selected channel has no inner ring: nothing to toggle.
+			return current_cf_mode
+		end
 	end
 
 	local outer_inner_modes = { "outer", "inner" }
@@ -681,12 +697,20 @@ function dispatch.knob_increase()
 		return
 	end
 
-	-- Channel-aware selection: knob drives the currently selected channel
+	-- Channel-aware selection: knob drives the currently selected channel,
+	-- honoring the inner ring when the channel defines one and cf mode is inner.
 	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
 	if channel_action then
 		local idx = channel_current[current_mode][current_selection] or 1
-		if channel_action[idx] and channel_action[idx]["UP"] then
-			command_once_fn(channel_action[idx]["UP"])
+		local channel = channel_action[idx]
+		local inner = nil
+		if channel and current_cf_mode == "inner" then
+			inner = channel["INNER"]
+		end
+		if inner and inner["UP"] then
+			command_once_fn(inner["UP"])
+		elseif channel and channel["UP"] then
+			command_once_fn(channel["UP"])
 		else
 			log.debug("No UP action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
 		end
@@ -725,12 +749,20 @@ function dispatch.knob_decrease()
 		return
 	end
 
-	-- Channel-aware selection: knob drives the currently selected channel
+	-- Channel-aware selection: knob drives the currently selected channel,
+	-- honoring the inner ring when the channel defines one and cf mode is inner.
 	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
 	if channel_action then
 		local idx = channel_current[current_mode][current_selection] or 1
-		if channel_action[idx] and channel_action[idx]["DOWN"] then
-			command_once_fn(channel_action[idx]["DOWN"])
+		local channel = channel_action[idx]
+		local inner = nil
+		if channel and current_cf_mode == "inner" then
+			inner = channel["INNER"]
+		end
+		if inner and inner["DOWN"] then
+			command_once_fn(inner["DOWN"])
+		elseif channel and channel["DOWN"] then
+			command_once_fn(channel["DOWN"])
 		else
 			log.debug("No DOWN action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
 		end
@@ -769,6 +801,39 @@ end
 --- True if the mode/selection uses the knob channel system.
 function dispatch.is_channel_aware(mode, sel)
 	return dispatch.get_channel_count(mode, sel) >= 2
+end
+
+--- True if the currently selected channel of a mode/selection defines
+--- inner-ring commands (optional per-channel outer/inner ring support).
+function dispatch.channel_has_inner(mode, sel)
+	local channel_action = channel_map_actions[mode] and channel_map_actions[mode][sel]
+	if not channel_action then
+		return false
+	end
+	local idx = channel_current[mode] and channel_current[mode][sel] or 1
+	local channel = channel_action[idx]
+	return channel ~= nil and channel["INNER"] ~= nil
+end
+
+--- Label for the currently active ring (outer/inner) of the selected channel.
+--- Returns the CHn_KNOB_LABELS entry matching current_cf_mode when the
+--- channel defines inner-ring commands and per-channel knob labels; nil
+--- otherwise (simple channels fall back to the channel name in the UI).
+function dispatch.get_channel_ring_label(mode, sel)
+	local channel_action = channel_map_actions[mode] and channel_map_actions[mode][sel]
+	if not channel_action then
+		return nil
+	end
+	local idx = channel_current[mode] and channel_current[mode][sel] or 1
+	local channel = channel_action[idx]
+	if channel == nil or channel["INNER"] == nil or channel["LABELS"] == nil then
+		return nil
+	end
+	local labels = channel["LABELS"]
+	if current_cf_mode == "inner" then
+		return labels[2] or labels[1]
+	end
+	return labels[1]
 end
 
 --- Channel label list for a mode/selection, or nil.

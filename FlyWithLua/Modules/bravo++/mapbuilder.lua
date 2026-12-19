@@ -30,13 +30,13 @@ local MapBuilder = {}
 ------------------------------------------------------------------------
 
 --- Check whether a mode should use config bindings or defaults.
---- AUTO mode only uses bindings when an explicit binding exists;
+--- MCP mode only uses bindings when an explicit binding exists;
 --- all other modes always prefer bindings (falling back to defaults).
 local function should_use_bindings(mode, key, nav_bindings)
-	if mode ~= "AUTO" then
+	if mode ~= "MCP" then
 		return true
 	end
-	-- For AUTO: use bindings only if the specific key exists
+	-- For MCP: use bindings only if the specific key exists
 	return nav_bindings[key] ~= nil
 end
 
@@ -146,7 +146,7 @@ function MapBuilder.build(
 					log.info("No bindings found for " .. btn_lbl_key .. ". Adding no button labels.")
 				end
 			else
-				-- AUTO with no explicit binding -> default labels
+				-- MCP with no explicit binding -> default labels
 				button_map_labels[mode][sel] = default_button_labels
 				log.info("Adding default button labels for " .. mode .. "/" .. sel)
 			end

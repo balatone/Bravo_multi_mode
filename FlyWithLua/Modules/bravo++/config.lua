@@ -184,7 +184,7 @@ function config.validate_keys(nav_bindings, context)
 		for _, mode in ipairs(modes) do
 			local selector_label_key = mode .. "_SELECTOR_LABELS"
 			add_key(selector_label_key) -- Mark this specific selector label key as valid if it appears.
-			if mode ~= "AUTO" and not nav_bindings[selector_label_key] then
+			if mode ~= "MCP" and not nav_bindings[selector_label_key] then
 				table.insert(missing_required_keys, selector_label_key)
 				validation_failed = true
 			end
@@ -201,6 +201,9 @@ function config.validate_keys(nav_bindings, context)
 			for n = 1, 8 do
 				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_UP")
 				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_DOWN")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_INNER_UP")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_INNER_DOWN")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_KNOB_LABELS")
 			end
 		end
 	end
@@ -308,11 +311,13 @@ function config.validate_values(nav_bindings, context)
 	for key, value_string in pairs(nav_bindings) do
 		if util.ends_with(key, "_SELECTOR_LABELS") then
 			local values = util.create_table(value_string)
-			if #values ~= 5 then
+			if #values < 2 then
 				table.insert(invalid_value_entries, {
 					key = key,
 					value = value_string,
-					reason = "Invalid number of values for SELECTOR_LABELS. Expected 5, but found " .. #values .. ".",
+					reason = "Invalid number of values for SELECTOR_LABELS. Expected at least 2, but found "
+						.. #values
+						.. ".",
 				})
 			end
 		elseif util.ends_with(key, "_BUTTON_LABELS") then
@@ -358,11 +363,11 @@ function config.validate_values(nav_bindings, context)
 			end
 		elseif key == "MODES" then
 			local values = util.create_table(value_string)
-			if values[1] ~= "AUTO" then
+			if #values < 1 then
 				table.insert(invalid_value_entries, {
 					key = key,
 					value = value_string,
-					reason = "The first value in MODES must always be AUTO.",
+					reason = "MODES must list at least one mode.",
 				})
 			end
 		elseif util.ends_with(key, "_LED") then

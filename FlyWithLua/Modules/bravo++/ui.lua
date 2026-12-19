@@ -256,7 +256,8 @@ local function draw_knob(
 	twist_knob_map_actions,
 	twist_knob_map_labels,
 	center_text_override,
-	channel_aware
+	channel_aware,
+	channel_has_inner
 )
 	local outer_outline_color = 0xFF222222
 	local inner_outline_color = 0xFF222222
@@ -288,10 +289,23 @@ local function draw_knob(
 	end
 
 	if channel_aware then
-		outer_color = highlight_color
-		outer_outline_color = highlight_outline_color
-		inner_color = highlight_color
-		inner_outline_color = highlight_outline_color
+		if channel_has_inner then
+			-- Ring-capable channel: light ONLY the active ring so the knob
+			-- shows whether outer or inner is currently selected.
+			if current_cf_mode == "inner" then
+				inner_color = highlight_color
+				inner_outline_color = highlight_outline_color
+			else
+				outer_color = highlight_color
+				outer_outline_color = highlight_outline_color
+			end
+		else
+			-- Simple channel knob (no rings): light both, like a plain knob.
+			outer_color = highlight_color
+			outer_outline_color = highlight_outline_color
+			inner_color = highlight_color
+			inner_outline_color = highlight_outline_color
+		end
 	end
 
 	imgui.DrawList_AddCircle(centerX, centerY, outerRad, outer_outline_color, segments, thickness)
@@ -458,7 +472,7 @@ function M.build_gui(ctx)
 		end
 		draw_label(conceptual_name_to_draw, mode_width, 20, text_color_for_label)
 
-		-- Draw mode group dots if there are multiple variants (e.g., AUTO_1, AUTO_2)
+		-- Draw mode group dots if there are multiple variants (e.g., MCP, MCP_2)
 		local group_info = ctx.mode_group_info and ctx.mode_group_info[conceptual_name_to_draw]
 		if group_info and group_info.count > 1 then
 			local current_idx = group_info.current_index
@@ -591,6 +605,10 @@ function M.build_gui(ctx)
 		channel_aware = true
 		if ctx.channel_select_active then
 			channel_center_text = ctx.channel_labels[ctx.channel_select_index]
+		elseif ctx.channel_ring_label then
+			-- Ring-capable channel: show what the active ring actually changes
+			-- (e.g. BARO/RADIO, DH, IN/HPA) instead of just the channel name.
+			channel_center_text = ctx.channel_ring_label
 		else
 			channel_center_text = ctx.channel_labels[ctx.current_channel or 1]
 		end
@@ -610,7 +628,8 @@ function M.build_gui(ctx)
 		ctx.twist_knob_map_actions,
 		ctx.twist_knob_map_labels,
 		channel_center_text,
-		channel_aware
+		channel_aware,
+		ctx.channel_has_inner
 	)
 
 	-- ---- Channel selection popup (transient overlay) -------------------------
