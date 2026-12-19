@@ -335,6 +335,18 @@ function config.validate_values(nav_bindings, context)
 						.. ".",
 				})
 			end
+		elseif util.ends_with(key, "_CHANNEL_LABELS") then
+			-- Channel labels are display text, not commands: only check the count.
+			local values = util.create_table(value_string)
+			if #values < 2 then
+				table.insert(invalid_value_entries, {
+					key = key,
+					value = value_string,
+					reason = "Invalid number of values for CHANNEL_LABELS. Expected at least 2, but found "
+						.. #values
+						.. ".",
+				})
+			end
 		elseif key == "SWITCH_LABELS" then
 			local values = util.create_table(value_string)
 			if #values ~= 7 then
@@ -469,6 +481,7 @@ function config.validate_values(nav_bindings, context)
 					command_name[i] == "FlyWithLua/Bravo++/cf_mode_button"
 					or command_name[i] == "FlyWithLua/Bravo++/switch_mode_button"
 					or command_name[i] == "FlyWithLua/Bravo++/toggle_mode_select"
+					or command_name[i] == "FlyWithLua/Bravo++/channel_list_open"
 				then
 					-- Log a debug message and skip validation for this internal command
 					log.debug(
