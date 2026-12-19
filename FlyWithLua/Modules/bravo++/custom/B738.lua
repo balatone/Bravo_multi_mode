@@ -191,3 +191,61 @@ create_command(
 	"",
 	""
 )
+
+--------------------------------------
+---- Battery master switch toggle - SYS_1 ELEC slot 1
+--------------------------------------
+---- The Zibo battery switch is a simple ON/OFF switch. switch/battery_up
+---- and switch/battery_dn are NOT registered datarefs (writing to them
+---- via dataref_table crashes XPLMGetDataRefTypes) - they are commands,
+---- executed the same way bravo++ dispatches every other binding
+---- (FlyWithLua command_once, cf. dispatch.lua _trigger_button_command).
+---- Approach (per user): maintain the switch state locally, initialized
+---- once from laminar/B738/electric/battery_pos, and toggle by firing
+---- the switch/battery_up|_dn commands.
+---- Long press is handled separately in the config
+---- (button_switch_cover02 opens/closes the guard cover).
+--------------------------------------
+
+local battery_state = nil -- 1 = ON, 0 = OFF; nil = not yet initialized
+
+local function battery_fire_command(direction)
+	-- direction: "up" (to ON) or "dn" (to OFF)
+	local cmd = "laminar/B738/switch/battery_" .. direction
+	local ok, err = pcall(command_once, cmd)
+	if not ok then
+		log.warning("Battery toggle: command_once failed for " .. cmd .. ": " .. tostring(err))
+		return false
+	end
+	log.info("Battery toggle: fired command " .. cmd)
+	return true
+end
+
+function handle_battery_toggle()
+	if battery_state == nil then
+		-- First press: read initial state from the position dataref
+		-- (battery_pos IS a registered dataref - the LED reads it fine)
+		local pos = dataref_table("laminar/B738/electric/battery_pos")
+		battery_state = ((tonumber(pos[0]) or 0) > 0) and 1 or 0
+		log.info("Battery toggle: initial state = " .. (battery_state == 1 and "ON" or "OFF"))
+	end
+
+	if battery_state == 1 then
+		if battery_fire_command("dn") then
+			battery_state = 0
+		end
+	else
+		if battery_fire_command("up") then
+			battery_state = 1
+		end
+	end
+	log.info("Battery toggle: local state now " .. (battery_state == 1 and "ON" or "OFF"))
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/battery_toggle",
+	"SYS: toggle b738 battery master switch (local state + up/dn commands)",
+	"handle_battery_toggle()",
+	"",
+	""
+)
