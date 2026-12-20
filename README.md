@@ -54,6 +54,9 @@ There are also datarefs that are used for toggling/scrolling through the modes. 
 A small note on button behavior and assuming:
   - `LONG_CLICK_THRESHOLD` = 0.500 seconds (built-in default; 0.250 seconds on Windows)
   - `CONTINUOUS_PRESS_THRESHOLD` = 1.0 seconds (built-in default; 0.750 seconds on Windows)
+  - `ROTARY_MIN_INTERVAL` = 0.030 seconds (built-in default; 0.015 seconds on Windows) — minimum time between accepted clicks of the right rotary knob (bounce filter)
+  - `ROTARY_DEDUPE_WINDOW` = 0.016 seconds on Windows / 0.080 seconds elsewhere — a repeated same-direction right-knob click within this window is suppressed, which prevents one physical detent (with contact bounce) from firing twice, e.g. skipping a mode while scrolling. Measured bounce echoes arrive as 0-10 ms double edges (already removed by `ROTARY_MIN_INTERVAL`), so the window can be short; the old 0.030 value dropped about a third of the clicks in a fast twist. Trade-off: rapid same-direction turning registers at most one click per window. This is the base window used for value tuning
+  - `ROTARY_PRECISION_WINDOW` = 0.080 seconds — the aggressive dedupe window used in precision contexts: while the mode-select button is held, while the channel-select popup is open, or while the current selection is listed in the aircraft config's `KNOB_PRECISION_SELECTIONS`. The longer window swallows bounce echoes that would otherwise skip a letter in fine selections such as the G1000 FMS letter scroll. It is cadence-adaptive: once you are visibly cranking fast (3 consecutive rotary events within 0.060 s of each other), the window shrinks to `ROTARY_FAST_WINDOW` (0.030 seconds) so genuine fast detents are not lost, while slow/isolated turns keep the full precision window
 
 These built-in defaults can be changed in the global `preferences.cfg` file or overridden per-aircraft in your config file.
 
@@ -113,6 +116,36 @@ The `preferences.cfg` file located at `FlyWithLua/Modules/bravo++/preferences.cf
 # Once exceeded, the ON_HOLD command repeats at ~60 Hz until released.
 #CONTINUOUS_PRESS_THRESHOLD=2.0
 
+# Minimum seconds between accepted clicks of the right rotary knob (bounce filter).
+# Rising edges closer together than this are discarded.
+# Default: 0.015 on Windows, 0.030 elsewhere.
+#ROTARY_MIN_INTERVAL=0.015
+
+# Seconds within which a repeated same-direction right-knob click is suppressed
+# (bounce echo filter; prevents one detent from firing twice, e.g. skipping modes).
+# Trade-off: rapid same-direction turning is capped at one click per this window.
+# This is the BASE window used for value tuning (altitude / decision-height
+# scrolling stays fast). Precision contexts use ROTARY_PRECISION_WINDOW instead:
+# mode-select button held, channel-select popup open, or the current selection
+# is listed in the aircraft config's KNOB_PRECISION_SELECTIONS.
+# Measured bounce echoes arrive as 0-10ms double edges (already removed by
+# ROTARY_MIN_INTERVAL), so this window can be short without leaking echoes.
+# Default: 0.016 on Windows, 0.080 elsewhere.
+#ROTARY_DEDUPE_WINDOW=0.016
+
+# Aggressive dedupe window (seconds) used in precision contexts (see above).
+# A longer window swallows rotary bounce echoes that would otherwise skip a
+# letter in fine selections such as the G1000 FMS letter scroll.
+# Default: 0.080.
+#ROTARY_PRECISION_WINDOW=0.080
+
+# Dedupe window (seconds) used while cranking FAST in a precision context.
+# Once 3 consecutive rotary events arrive within 0.060 s of each other (a
+# sustained stream = fast cranking), the precision window shrinks to this
+# value so genuine detents are not lost. Isolated/slow events keep the full
+# precision window. Default: 0.030 on Windows, 0.080 elsewhere.
+#ROTARY_FAST_WINDOW=0.030
+
 # Elevator trim increment per click (range: -1.0 to 1.0).
 TRIM_INCREMENT=0.005
 
@@ -121,7 +154,7 @@ TRIM_INCREMENT=0.005
 TRIM_BOOST=6
 ```
 
-Note that the two thresholds are commented out in the shipped file, so the built-in OS-specific defaults apply (0.250 s / 0.750 s on Windows, 0.500 s / 1.0 s elsewhere). Uncomment them (or set your own values) to override.
+Note that the timing thresholds are commented out in the shipped file, so the built-in OS-specific defaults apply (button thresholds 0.250 s / 0.750 s on Windows, 0.500 s / 1.0 s elsewhere; rotary min interval 0.015 s / 0.030 s and rotary dedupe window 0.016 s / 0.080 s on Windows / elsewhere; rotary precision window 0.080 s and rotary fast window 0.030 s / 0.080 s). Uncomment them (or set your own values) to override.
 
 These values can be overridden on a per-aircraft basis by adding them to your aircraft-specific config file. The precedence order is:
 
@@ -133,7 +166,35 @@ Example lines to add to your aircraft config file (if you want explicit values):
 ```
 LONG_CLICK_THRESHOLD=0.350
 CONTINUOUS_PRESS_THRESHOLD=0.750
+ROTARY_MIN_INTERVAL=0.015
+ROTARY_DEDUPE_WINDOW=0.016
+ROTARY_PRECISION_WINDOW=0.080
+ROTARY_FAST_WINDOW=0.030
 ```
+
+There is also one aircraft-config key that controls *where* the precision window applies:
+
+```
+# Comma-separated <MODE>_<SELECTION> tokens that use ROTARY_PRECISION_WINDOW.
+# Use this for fine selections where a bounce echo is visible as a skipped
+# step, e.g. the G1000 FMS knob (cursor/letter scroll on the flight-plan
+# pages). Tokens must match a declared <MODE>_<SELECTION> combination.
+KNOB_PRECISION_SELECTIONS="MFD_IAS,PFD_IAS"
+```
+
+The G1000 aircraft configs (g1000, Cessna_172SP_G1000) already list their FMS selections. Mode-select holding and the channel-select popup always use the precision window regardless of this key.
+
+There is also a **heading bug stepper** for aircraft whose heading bug is exposed as a writable dataref. The HDG knob actions can be bound to the internal commands `FlyWithLua/Bravo++/hdg_step_up_handler` / `FlyWithLua/Bravo++/hdg_step_down_handler`, which write `sim/cockpit/autopilot/heading` directly (wrapped 0-360) with the same boost semantics as the trim wheel:
+
+```
+# A click landing within HDG_BOOST_WINDOW seconds of the previous click
+# steps by HDG_INCREMENT * HDG_BOOST degrees; otherwise by HDG_INCREMENT.
+HDG_INCREMENT = 1.0
+HDG_BOOST = 5
+HDG_BOOST_WINDOW = 0.10
+```
+
+The write is synchronous and deterministic — one click, one step, no command repeats, no lag behind the gesture. The dataref value is read live on every click, so the stepper stays in sync with the G1000 however the bug was moved. The Cessna 172 G1000 config binds both HDG knobs (AUTO_HDG and AUTO_2_HDG) to the stepper with `HDG_BOOST = 5` and `HDG_BOOST_WINDOW = 0.10`.
 
 ## Configuring the aircraft
 The easiest way to start is to use one of the predefined G1000 configurations (all aircraft, but the King Air C90B) like the for the Cessna 172. You can find the full list of aircraft configurations [here](FlyWithLua/Modules/bravo%2B%2B/conf/README.md).

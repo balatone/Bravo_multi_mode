@@ -176,6 +176,78 @@ create_command(
 )
 
 --------------------------------------
+---- Decision height (EFIS MIN knob, inner ring) - CPT and F/O PFD
+----
+---- The Zibo dh_pilot_up/dn and dh_copilot_up/dn command datarefs lose
+---- clicks on fast Bravo twists: writes that land in the same sim frame
+---- coalesce and the aircraft samples a command at most once per frame,
+---- so a quick half-twist barely moves the DH. These steppers write the
+---- DH value dataref directly instead - deterministic, one click = one
+---- step, 10x boost on rapid presses - the same pattern as the C90B
+---- decision-height stepper and the Cessna heading-bug steppers.
+----
+---- laminar/B738/pfd/dh_pilot (and dh_copilot) is created by the Zibo's
+---- bundled xlua glaresheild script with a write handler that clamps the
+---- value (radio DH 0..999 ft, baro minimums -1000..15000 ft) and the
+---- PFD display reads it, so direct writes are honoured. The clamp range
+---- below is the union of both minimums modes; the aircraft handler
+---- remains authoritative for the mode-specific limits.
+--------------------------------------
+
+local dh_pilot_step =
+	stepper.make("laminar/B738/pfd/dh_pilot", 1.0, -1000, 15000, "Decision height CPT", { boost_factor = 10 })
+local dh_copilot_step =
+	stepper.make("laminar/B738/pfd/dh_copilot", 1.0, -1000, 15000, "Decision height F/O", { boost_factor = 10 })
+
+function handle_dh_pilot_up()
+	dh_pilot_step(1)
+end
+
+function handle_dh_pilot_down()
+	dh_pilot_step(-1)
+end
+
+function handle_dh_copilot_up()
+	dh_copilot_step(1)
+end
+
+function handle_dh_copilot_down()
+	dh_copilot_step(-1)
+end
+
+create_command(
+	"FlyWithLua/Bravo++/b738/dh_pilot_up",
+	"EFIS: increase captain decision height (MIN knob, inner ring)",
+	"handle_dh_pilot_up()", -- Call Lua function when pressed
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/dh_pilot_down",
+	"EFIS: decrease captain decision height (MIN knob, inner ring)",
+	"handle_dh_pilot_down()", -- Call Lua function when pressed
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/dh_copilot_up",
+	"EFIS: increase first officer decision height (MIN knob, inner ring)",
+	"handle_dh_copilot_up()", -- Call Lua function when pressed
+	"",
+	""
+)
+
+create_command(
+	"FlyWithLua/Bravo++/b738/dh_copilot_down",
+	"EFIS: decrease first officer decision height (MIN knob, inner ring)",
+	"handle_dh_copilot_down()", -- Call Lua function when pressed
+	"",
+	""
+)
+
+--------------------------------------
 ---- Audio volumes - RADIO MIC page knob channels
 ----
 ---- The Zibo exposes the receiver volumes as writable datarefs only

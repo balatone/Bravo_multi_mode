@@ -51,12 +51,29 @@ local current_cf_mode = "outer"
 local current_switch_mode = "up"
 local mode_select = false
 
+-- Precision selection set: "<MODE>_<SEL>" tokens from KNOB_PRECISION_SELECTIONS.
+-- When the current selection is one of these, the decoder uses the aggressive
+-- rotary dedupe window (bounce-echo suppression for fine selections such as
+-- G1000 FMS letter scroll) instead of the fast base window.
+local precision_selections = {}
+
 -- Trim state
 local trim_last_click_time = 0
 local trim_dataref = nil
 local trim_increment = 0.01
 local trim_boost_factor = 3
 local trim_boost_window = 0.2
+
+-- Heading bug stepper state: a dataref command with native boost, mirroring
+-- the trim wheel. Each click writes increment * boost_factor straight to
+-- sim/cockpit/autopilot/heading (wrapped 0-360), so a fast twist steps by
+-- the multiplier instead of relying on command repeats (which X-Plane may
+-- coalesce and which lag the gesture).
+local hdg_dataref = nil
+local hdg_increment = 1.0 -- degrees per click
+local hdg_boost_factor = 1 -- multiplier when clicks land within the boost window
+local hdg_boost_window = 0.2 -- seconds
+local hdg_last_click_time = 0
 
 -- Button command state for continuous/long-press tracking
 local command_state = {}
@@ -118,6 +135,20 @@ function dispatch.init(bindings, ctx)
 	trim_increment = tonumber(nav_bindings.TRIM_INCREMENT) or 0.01
 	trim_boost_factor = tonumber(nav_bindings.TRIM_BOOST) or 3
 
+	-- Heading bug stepper: dataref command with native boost (see the
+	-- Heading Bug Stepper section below).
+	hdg_increment = tonumber(nav_bindings.HDG_INCREMENT) or 1.0
+	hdg_boost_factor = tonumber(nav_bindings.HDG_BOOST) or 1
+	hdg_boost_window = tonumber(nav_bindings.HDG_BOOST_WINDOW) or 0.2
+	log.info(
+		string.format(
+			"Heading stepper: increment %.2f deg, boost %s, window %.2fs",
+			hdg_increment,
+			tostring(hdg_boost_factor),
+			hdg_boost_window
+		)
+	)
+
 	log.info("Initializing button action map...")
 	dispatch:_build_button_action_map()
 
@@ -126,15 +157,64 @@ function dispatch.init(bindings, ctx)
 
 	channel_select_timeout = tonumber(nav_bindings.KNOB_CHANNEL_TIMEOUT) or 4.0
 
+	-- Precision selections: "<MODE>_<SEL>" tokens that use the aggressive
+	-- rotary dedupe window (see dispatch.is_knob_precision_context).
+	precision_selections = {}
+	if util.is_string(nav_bindings.KNOB_PRECISION_SELECTIONS) then
+		for _, token in ipairs(util.create_table(nav_bindings.KNOB_PRECISION_SELECTIONS)) do
+			if token ~= "" then
+				precision_selections[token] = true
+			end
+		end
+		if next(precision_selections) ~= nil then
+			local tokens = {}
+			for token in pairs(precision_selections) do
+				table.insert(tokens, token)
+			end
+			table.sort(tokens)
+			log.info("Precision rotary selections: " .. table.concat(tokens, ", "))
+		end
+	end
+
 	log.info("Initializing knob channel map...")
 	dispatch:_build_channel_map()
 
 	log.info("Dispatch module initialized.")
 end
 
+--- Decide whether the current knob interaction context needs the aggressive
+--- (precision) rotary dedupe window. Consulted by the decoder on every rotary
+--- event; keep it cheap. True when:
+---   * mode-select is held (knob navigates the mode list), or
+---   * the channel-select popup is open (knob scrolls the popup list), or
+---   * the current selection is declared in KNOB_PRECISION_SELECTIONS
+---     (e.g. G1000 FMS letter/cursor scroll, where bounce echoes skip letters).
+--- Everything else (altitude/DH/value tuning) stays on the fast base window.
+function dispatch.is_knob_precision_context()
+	if mode_select or channel_select_active then
+		return true
+	end
+	if current_mode and current_selection then
+		local key = current_mode .. "_" .. current_selection
+		if precision_selections[key] then
+			return true
+		end
+	end
+	return false
+end
+
 --- Set the dataref table for trim (called after X-Plane dataref system is ready)
 function dispatch.set_trim_dataref(dr)
 	trim_dataref = dr
+end
+
+--- Set the dataref table for the heading bug stepper (called after the
+--- X-Plane dataref system is ready). nil disables the stepper.
+function dispatch.set_hdg_dataref(dr)
+	hdg_dataref = dr
+	if dr == nil then
+		log.warning("Heading stepper: dataref not available; HDG knob commands will be inert.")
+	end
 end
 
 -- ============================================================
@@ -1100,6 +1180,49 @@ function dispatch.trim_nose_down()
 
 	log.debug("New trim value: " .. trim_dataref[0])
 	trim_last_click_time = current_time
+end
+
+-- ============================================================
+-- Heading Bug Stepper (dataref command with native boost)
+-- ============================================================
+
+--- Step the heading bug by one click's worth of degrees. Mirrors the trim
+--- wheel: a click landing within hdg_boost_window of the previous click
+--- steps by hdg_increment * hdg_boost_factor instead of hdg_increment, so
+--- fast twisting sweeps the bug instead of one degree per detent. The
+--- value wraps around 0-360 and is read live on every click, so the
+--- stepper stays in sync with the G1000 however the bug was moved.
+local function hdg_step(dir)
+	if not hdg_dataref then
+		return
+	end
+
+	local current_time = os.clock()
+	local diff = current_time - hdg_last_click_time
+
+	local current_value = tonumber(hdg_dataref[0]) or 0
+	local step = hdg_increment
+	if diff < hdg_boost_window and hdg_boost_factor > 1 then
+		step = hdg_increment * hdg_boost_factor
+		log.debug("Boosting heading " .. (dir > 0 and "up" or "down"))
+	end
+
+	-- Lua's % yields a non-negative result for a positive modulus, so this
+	-- wraps correctly in both directions and for out-of-range inputs.
+	hdg_dataref[0] = (current_value + step * dir) % 360
+
+	log.debug("New heading: " .. tostring(hdg_dataref[0]))
+	hdg_last_click_time = current_time
+end
+
+--- Execute heading bug up (clockwise)
+function dispatch.hdg_step_up()
+	hdg_step(1)
+end
+
+--- Execute heading bug down (counter-clockwise)
+function dispatch.hdg_step_down()
+	hdg_step(-1)
 end
 
 -- ============================================================

@@ -266,8 +266,16 @@ function config.validate_keys(nav_bindings, context)
 	-- Manual Trim Configuration
 	add_key("TRIM_INCREMENT")
 	add_key("TRIM_BOOST")
+	add_key("HDG_INCREMENT")
+	add_key("HDG_BOOST")
+	add_key("HDG_BOOST_WINDOW")
 	add_key("LONG_CLICK_THRESHOLD")
 	add_key("CONTINUOUS_PRESS_THRESHOLD")
+	add_key("ROTARY_MIN_INTERVAL")
+	add_key("ROTARY_DEDUPE_WINDOW")
+	add_key("ROTARY_PRECISION_WINDOW")
+	add_key("ROTARY_FAST_WINDOW")
+	add_key("KNOB_PRECISION_SELECTIONS")
 
 	-- **Step 3: Check for invalid (unrecognized) keys**
 	-- This part identifies keys in the config file that are not defined as valid.
@@ -307,6 +315,15 @@ end
 --- Returns true if valid, false otherwise.
 function config.validate_values(nav_bindings, context)
 	local two_param_led_keys = context.two_param_led_keys
+
+	-- Set of declared <MODE>_<SELECTION> combinations, used to validate the
+	-- tokens listed in KNOB_PRECISION_SELECTIONS.
+	local declared_mode_selections = {}
+	for _, mode in ipairs(context.modes or {}) do
+		for _, selection in ipairs(context.default_selections or {}) do
+			declared_mode_selections[mode .. "_" .. selection] = true
+		end
+	end
 
 	local invalid_value_entries = {}
 	log.info("Starting configuration value validation...")
@@ -461,11 +478,31 @@ function config.validate_values(nav_bindings, context)
 					end
 				end
 			end
+		elseif key == "KNOB_PRECISION_SELECTIONS" then
+			-- Comma-separated list of <MODE>_<SELECTION> tokens that use the
+			-- aggressive rotary dedupe window. Unknown tokens are rejected so
+			-- typos surface immediately instead of silently doing nothing.
+			for _, token in ipairs(util.create_table(value_string)) do
+				if token ~= "" and not declared_mode_selections[token] then
+					table.insert(invalid_value_entries, {
+						key = key,
+						value = value_string,
+						reason = "Token '" .. token .. "' is not a declared <MODE>_<SELECTION> combination.",
+					})
+				end
+			end
 		elseif
 			key == "TRIM_INCREMENT"
 			or key == "TRIM_BOOST"
+			or key == "HDG_INCREMENT"
+			or key == "HDG_BOOST"
+			or key == "HDG_BOOST_WINDOW"
 			or key == "LONG_CLICK_THRESHOLD"
 			or key == "CONTINUOUS_PRESS_THRESHOLD"
+			or key == "ROTARY_MIN_INTERVAL"
+			or key == "ROTARY_DEDUPE_WINDOW"
+			or key == "ROTARY_PRECISION_WINDOW"
+			or key == "ROTARY_FAST_WINDOW"
 		then
 			local num_value = tonumber(value_string)
 			if num_value == nil then
@@ -490,6 +527,8 @@ function config.validate_values(nav_bindings, context)
 					or command_name[i] == "FlyWithLua/Bravo++/switch_mode_button"
 					or command_name[i] == "FlyWithLua/Bravo++/toggle_mode_select"
 					or command_name[i] == "FlyWithLua/Bravo++/channel_list_open"
+					or command_name[i] == "FlyWithLua/Bravo++/hdg_step_up_handler"
+					or command_name[i] == "FlyWithLua/Bravo++/hdg_step_down_handler"
 				then
 					-- Log a debug message and skip validation for this internal command
 					log.debug(

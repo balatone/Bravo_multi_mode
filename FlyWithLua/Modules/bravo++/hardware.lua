@@ -20,8 +20,16 @@ local M = {}
 -- Configuration (module-level, overridable by host)
 -- ---------------------------------------------------------------------------
 M.packet_size = 64
-M.max_reports_per_poll = 16 -- hard cap on reports per poll() call
-M.max_poll_time_secs = 0.005 -- ~5 ms time budget
+-- Hard cap on reports per poll() call. The Bravo streams on-change reports
+-- at up to ~500 Hz while the user is actively twisting; with poll() running
+-- once per frame, a 16-report cap only drains ~480 reports/s at 30 fps, so
+-- sustained fast-twisting bursts could overflow the OS HID queue and drop
+-- genuine detent pulses. 64 reports gives ~1920/s of headroom at 30 fps.
+M.max_reports_per_poll = 64
+-- Time budget (CPU seconds, checked every 8 iterations). Raised from 5 ms so
+-- the 64-report cap stays reachable on slower machines; the budget still
+-- bounds the worst case so a frame can never stall.
+M.max_poll_time_secs = 0.010
 
 -- ---------------------------------------------------------------------------
 -- Internal state

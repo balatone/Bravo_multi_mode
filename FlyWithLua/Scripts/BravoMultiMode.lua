@@ -132,6 +132,16 @@ local dispatch = require("bravo++.dispatch")
 local HID_INPUT_DEBUG = false
 bravo_debug.enable(HID_INPUT_DEBUG)
 
+-- Diagnostic tap: persist every non-empty HID report to raw_hid_log.txt
+-- (independent of the verbose bravo_debug logging). Keep true only while
+-- capturing diagnostic sessions; the per-report file write adds I/O.
+-- 2026-12-20: diagnostics complete (rotary echo/hardware analysis done).
+-- Left true it caused noticeable input lag (per-report unbuffered file I/O:
+-- 780-900us plugin time vs ~400us). Set true again only for a capture.
+-- 2026-12-20 (later): capture analysed (firmware phantom double-pulses
+-- proven; heading knobs moved to the precision dedupe window). Back to false.
+local RAW_HID_LOG = false
+
 local bravo = hid_open(0x294B, 0x1901) -- Honeycomb Bravo VID/PID
 
 -- Exit immediately if the Bravo device cannot be opened. Simulated mode removed.
@@ -457,6 +467,17 @@ dispatch.init(nav_bindings, {
 	selection_map_labels = selection_map_labels,
 	button_map_labels = button_map_labels,
 })
+
+-- Apply optional rotary decoder debounce/dedupe overrides from config
+-- (ROTARY_MIN_INTERVAL / ROTARY_DEDUPE_WINDOW / ROTARY_PRECISION_WINDOW;
+-- OS-specific defaults otherwise)
+bravo_decoder.configure(nav_bindings)
+
+-- Context-aware dedupe: the decoder consults dispatch on every rotary event
+-- and uses the aggressive precision window while mode-select is held, the
+-- channel popup is open, or the current selection is listed in
+-- KNOB_PRECISION_SELECTIONS (e.g. G1000 FMS letter scroll).
+bravo_decoder.set_precision_provider(dispatch.is_knob_precision_context)
 
 -- Twist knob action map and rocker switch LED states are now managed by dispatch module.
 
@@ -835,6 +856,45 @@ create_command(
 	""
 )
 
+--------------------------------------
+---- HEADING BUG STEPPER
+--------------------------------------
+
+-- The heading bug is moved by dataref commands with native boost, exactly
+-- like the trim wheel: each click writes increment * boost_factor straight
+-- to sim/cockpit/autopilot/heading (wrapped 0-360), so fast twisting steps
+-- by the multiplier instead of relying on command repeats (which X-Plane
+-- may coalesce and which lag behind the gesture). Aircraft configs bind
+-- their HDG knob actions to the handler commands below (e.g. the Cessna
+-- 172 G1000's AUTO_HDG / AUTO_2_HDG knobs).
+local hdg_dataref = dataref_table("sim/cockpit/autopilot/heading")
+dispatch.set_hdg_dataref(hdg_dataref)
+
+-- Thin wrappers that delegate to dispatch module
+dispatch_callbacks.hdg_step_up = function()
+	return try_catch(dispatch.hdg_step_up, "hdg_step_up")
+end
+
+create_command(
+	"FlyWithLua/Bravo++/hdg_step_up_handler",
+	"Step the heading bug up (dataref command with boost)",
+	"bravo_dispatch('hdg_step_up')", -- Call Lua function when pressed
+	"",
+	""
+)
+
+dispatch_callbacks.hdg_step_down = function()
+	return try_catch(dispatch.hdg_step_down, "hdg_step_down")
+end
+
+create_command(
+	"FlyWithLua/Bravo++/hdg_step_down_handler",
+	"Step the heading bug down (dataref command with boost)",
+	"bravo_dispatch('hdg_step_down')", -- Call Lua function when pressed
+	"",
+	""
+)
+
 -----------------------------------------------------
 --- HANDLE TWIST-KNOB THAT INCREASES/DECREASES VALUES
 -----------------------------------------------------
@@ -938,7 +998,7 @@ local function __bravo_debug_tap(report)
 	append_raw_log(line)
 end
 local __bravo_tap_id = nil -- luacheck: ignore 231 (holds the debug subscription)
-if HID_INPUT_DEBUG then
+if RAW_HID_LOG then
 	__bravo_tap_id = bravo_hid.subscribe(__bravo_debug_tap)
 end
 
