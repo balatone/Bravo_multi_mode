@@ -332,16 +332,18 @@ For each channel n (1 to 8) you then specify the knob commands with ```_CHn_UP``
 ```
 EFIS_ALT_CH1_UP = "laminar/B738/EFIS_control/cpt/minimums_dn"
 EFIS_ALT_CH1_DOWN = "laminar/B738/EFIS_control/cpt/minimums_up"
-EFIS_ALT_CH1_INNER_UP = "laminar/B738/pfd/dh_pilot_up"
-EFIS_ALT_CH1_INNER_DOWN = "laminar/B738/pfd/dh_pilot_dn"
+EFIS_ALT_CH1_INNER_UP = "FlyWithLua/Bravo++/b738/dh_pilot_up"
+EFIS_ALT_CH1_INNER_DOWN = "FlyWithLua/Bravo++/b738/dh_pilot_down"
 EFIS_ALT_CH1_KNOB_LABELS = "BARO/RADIO,DH"
 
 EFIS_ALT_CH2_UP = "laminar/B738/EFIS_control/capt/baro_in_hpa_up"
 EFIS_ALT_CH2_DOWN = "laminar/B738/EFIS_control/capt/baro_in_hpa_dn"
 EFIS_ALT_CH2_INNER_UP = "laminar/B738/pilot/barometer_up"
-EFIS_ALT_CH2_INNER_DOWN = "laminar/B738/pilot/barometer_dn"
+EFIS_ALT_CH2_INNER_DOWN = "laminar/B738/pilot/barometer_down"
 EFIS_ALT_CH2_KNOB_LABELS = "IN/HPA,BARO"
 ```
+
+Note that the MIN channel's inner ring (decision height) is bound to custom stepper commands rather than Zibo's own `dh_pilot_up`/`dh_pilot_dn` command datarefs: several writes to a command dataref within one sim frame coalesce, so fast twists lose clicks. The steppers are defined in `custom/B738.lua` (`FlyWithLua/Bravo++/b738/dh_pilot_up` / `dh_pilot_down` for the CPT side, `dh_copilot_up` / `dh_copilot_down` for the F/O side) and write the value datarefs (`laminar/B738/pfd/dh_pilot` / `dh_copilot`) directly: 1 ft per click with a 10x boost on rapid presses, the same pattern and boost semantics as the heading bug stepper described earlier. The C90B configuration uses the same approach for its decision-height knob (`FlyWithLua/Bravo++/c90/decision_height_up_handler` / `decision_height_down_handler`).
 
 Buttons can be channel-aware as well. Instead of a plain ```_BUTTON``` key you then use ```mode name``` + ```selector name``` + ```button name``` + ```CHn``` and end with ```_BUTTON``` (e.g. ```EFIS_ALT_APR_CH1_BUTTON```), where each channel has its own command (or commands, separated by a comma, just like a regular button).
 
