@@ -570,6 +570,7 @@ local function build_ui_context()
 		vertical_spacing = 30,
 		arrow_color = dispatch.get_arrow_color(),
 		button_has_hold = dispatch.button_has_hold,
+		button_hold_is_popup = dispatch.button_hold_is_popup,
 		is_button_pressed = dispatch.is_button_pressed,
 		channel_select_active = dispatch.is_channel_select_active(),
 		channel_select_index = dispatch.get_channel_select_index(),
@@ -754,6 +755,14 @@ end
 
 dispatch_callbacks.channel_select_tick = channel_select_tick
 do_every_frame("bravo_dispatch('channel_select_tick')")
+
+-- Radio tuning trace task: per-frame watcher of the COM standby frequency
+-- datarefs + ring-switch/knob-detent event log (COM 8.33 kHz extra-step
+-- investigation). See dispatch.radio_trace_task().
+dispatch_callbacks.radio_trace_task = function()
+	dispatch.radio_trace_task()
+end
+do_every_frame("bravo_dispatch('radio_trace_task')")
 
 -- Function to cycle through up/down switch modes
 local function cycle_switch_mode()

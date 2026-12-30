@@ -55,47 +55,47 @@ local function evict_cache()
 end
 
 --- Wrap *text_str* into lines that fit within *max_width* at the given font scale.
+--- '\n' in *text_str* forces a line break: each paragraph is word-wrapped
+--- independently.  Empty paragraphs are skipped, so text like "COM1\n" or
+--- "\nMHz" degrades gracefully to a single line.
 --- Returns {lines}, total_height, max_line_width
 local function wrap_text_for_width(text_str, max_width, current_font_scale)
 	local lines = {}
-	local current_line = ""
-	local words = {}
 	local max_line_width = 0
-
-	for word in string.gmatch(text_str, "[^%s]+") do
-		table.insert(words, word)
-	end
 
 	imgui.SetWindowFontScale(current_font_scale)
 	local line_height = imgui.CalcTextSize("Wy")
 
-	if #words == 0 then
-		imgui.SetWindowFontScale(1.0)
-		return {}, 0, 0
-	end
-
-	for _, word in ipairs(words) do
-		local test_line = current_line
-		if current_line ~= "" then
-			test_line = test_line .. " "
+	for paragraph in string.gmatch(text_str, "[^\n]+") do
+		local words = {}
+		for word in string.gmatch(paragraph, "[^%s]+") do
+			table.insert(words, word)
 		end
-		test_line = test_line .. word
 
-		local test_w, _ = imgui.CalcTextSize(test_line)
-
-		if test_w <= max_width then
-			current_line = test_line
-			max_line_width = math.max(max_line_width, test_w)
-		else
+		local current_line = ""
+		for _, word in ipairs(words) do
+			local test_line = current_line
 			if current_line ~= "" then
-				table.insert(lines, current_line)
+				test_line = test_line .. " "
 			end
-			current_line = word
-			max_line_width = math.max(max_line_width, imgui.CalcTextSize(word))
+			test_line = test_line .. word
+
+			local test_w, _ = imgui.CalcTextSize(test_line)
+
+			if test_w <= max_width then
+				current_line = test_line
+				max_line_width = math.max(max_line_width, test_w)
+			else
+				if current_line ~= "" then
+					table.insert(lines, current_line)
+				end
+				current_line = word
+				max_line_width = math.max(max_line_width, imgui.CalcTextSize(word))
+			end
 		end
-	end
-	if current_line ~= "" then
-		table.insert(lines, current_line)
+		if current_line ~= "" then
+			table.insert(lines, current_line)
+		end
 	end
 
 	imgui.SetWindowFontScale(1.0)
@@ -182,7 +182,8 @@ local function draw_button(
 	is_switch_button,
 	switch_mode,
 	arrow_color_int,
-	hold_dot_color
+	hold_dot_color,
+	hold_popup
 )
 	local cx, cy = imgui.GetCursorScreenPos()
 	imgui.Dummy(width, height)
@@ -209,13 +210,28 @@ local function draw_button(
 		current_line_y = current_line_y + line_h
 	end
 
-	-- Hold-action dot: a small dot below the label marks buttons that have
-	-- a long-press action; while held it mirrors the arrow intent colors.
+	-- Hold-action marker below the label, colored by press state:
+	--   plain long-press command        -> small dot
+	--   long-press opening popup menu   -> stacked bars ("menu" glyph)
 	if hold_dot_color then
-		local dot_radius = 2.5
-		local dot_x = cx + width / 2
-		local dot_y = math.min(start_text_y + text_total_height + 3, cy + height - 4)
-		imgui.DrawList_AddCircleFilled(dot_x, dot_y, dot_radius, hold_dot_color, 12)
+		local marker_x = cx + width / 2
+		local marker_y = math.min(start_text_y + text_total_height + 3, cy + height - 4)
+		if hold_popup then
+			local bar_w, bar_h, bar_pitch = 12, 1.4, 2.8
+			for b = -1, 1 do
+				local bar_top = marker_y + b * bar_pitch - bar_h / 2
+				imgui.DrawList_AddRectFilled(
+					marker_x - bar_w / 2,
+					bar_top,
+					marker_x + bar_w / 2,
+					bar_top + bar_h,
+					hold_dot_color,
+					0
+				)
+			end
+		else
+			imgui.DrawList_AddCircleFilled(marker_x, marker_y, 2.5, hold_dot_color, 12)
+		end
 	end
 
 	-- Switch indicator - use a fixed font scale independent of button text
@@ -553,8 +569,10 @@ function M.build_gui(ctx)
 
 		local is_switch = (selection_switch_map[button_name] == true) or (all_switch_map[button_name] == true)
 
-		-- Hold-action dot: only for plain buttons (switches already show arrows)
+		-- Hold-action marker: only for plain buttons (switches already show
+		-- arrows). Bars when the hold opens the channel popup, dot otherwise.
 		local hold_dot_color = nil
+		local hold_popup = false
 		if
 			not is_switch
 			and ctx.button_has_hold
@@ -565,6 +583,8 @@ function M.build_gui(ctx)
 			else
 				hold_dot_color = hold_dot_idle_color
 			end
+			hold_popup = ctx.button_hold_is_popup ~= nil
+				and ctx.button_hold_is_popup(ctx.current_mode, ctx.current_selection, button_name) == true
 		end
 
 		local current_button_x = h_offset_button + (i - 1) * (button_width + h_spacing_button)
@@ -585,7 +605,8 @@ function M.build_gui(ctx)
 			is_switch,
 			ctx.current_switch_mode,
 			ctx.arrow_color,
-			hold_dot_color
+			hold_dot_color,
+			hold_popup
 		)
 	end
 
@@ -632,9 +653,10 @@ function M.build_gui(ctx)
 		if ctx.channel_select_active then
 			channel_center_text = ctx.channel_labels[ctx.channel_select_index]
 		elseif ctx.channel_ring_label then
-			-- Ring-capable channel: show what the active ring actually changes
-			-- (e.g. BARO/RADIO, DH, IN/HPA) instead of just the channel name.
-			channel_center_text = ctx.channel_ring_label
+			-- Ring-capable channel: show BOTH the selected channel and what
+			-- the active ring actually changes (e.g. BARO/RADIO, DH, IN/HPA),
+			-- stacked as two lines (channel name over ring label).
+			channel_center_text = (ctx.channel_labels[ctx.current_channel or 1] or "") .. "\n" .. ctx.channel_ring_label
 		else
 			channel_center_text = ctx.channel_labels[ctx.current_channel or 1]
 		end

@@ -459,6 +459,24 @@ function dispatch:_build_twist_knob_action_map()
 	end
 end
 
+--- Parse an optional per-ring dataref-backed label key of the form
+--- "<dataref_path>,<label_for_0>,<label_for_1>" (e.g.
+--- "laminar/B738/EFIS_control/capt/baro_in_hpa,IN,HPA").  Returns
+--- { path, label0, label1, dr = nil }, or nil when absent/malformed.  The
+--- dataref itself is resolved lazily by dynamic_ring_label() below, so a
+--- missing dataref never blocks config load.
+local function parse_ring_label_dr(raw)
+	if not util.is_string(raw) then
+		return nil
+	end
+	local parts = util.create_table(raw)
+	if parts[1] == nil or parts[1] == "" or parts[2] == nil or parts[2] == "" or parts[3] == nil or parts[3] == "" then
+		log.warning("RING_LABEL_DR expects '<dataref>,<label0>,<label1>': '" .. tostring(raw) .. "'")
+		return nil
+	end
+	return { path = parts[1], label0 = parts[2], label1 = parts[3], dr = nil }
+end
+
 function dispatch:_build_channel_map()
 	channel_map_labels = {}
 	channel_map_actions = {}
@@ -492,6 +510,12 @@ function dispatch:_build_channel_map()
 						DOWN = nav_bindings[key .. "_CH" .. n .. "_DOWN"],
 						INNER = (inner_up or inner_down) and { UP = inner_up, DOWN = inner_down } or nil,
 						LABELS = knob_labels,
+						OUTER_RING_LABEL_DR = parse_ring_label_dr(
+							nav_bindings[key .. "_CH" .. n .. "_OUTER_RING_LABEL_DR"]
+						),
+						INNER_RING_LABEL_DR = parse_ring_label_dr(
+							nav_bindings[key .. "_CH" .. n .. "_INNER_RING_LABEL_DR"]
+						),
 					}
 					log.info(
 						"Channel "
@@ -550,6 +574,131 @@ function dispatch.is_mode_select()
 end
 
 -- ============================================================
+-- Radio Tuning Trace (debug instrumentation)
+-- ============================================================
+-- Empirical evidence collection for the COM 8.33 kHz extra-step bug
+-- (fine/kHz detent followed by a coarse/MHz detent steps kHz an extra time
+-- on the Zibo 737). Logs:
+--   1) outer<->inner (coarse<->fine) ring switches
+--   2) every knob detent: direction, ring, mode/selection/channel, command
+--   3) per-frame changes of the watched COM standby datarefs (old -> new)
+--      with the triggering event context
+-- Datarefs are resolved lazily on the first frame task via
+-- util.safe_dataref_lookup (XPLMFindDataRef-guarded), so a missing
+-- dataref can never trigger the FlyWithLua quarantine path.
+
+local TRACE_DATAREFS = {
+	"sim/cockpit/radios/com1_stdby_freq_hz", -- legacy standby view (snaps to 25kHz grid)
+	"sim/cockpit2/radios/actuators/com1_standby_frequency_hz", -- cockpit2 plain view
+	"sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833", -- 8.33-capable view
+	"sim/cockpit/radios/com2_stdby_freq_hz",
+	"sim/cockpit2/radios/actuators/com2_standby_frequency_hz",
+	"sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833",
+}
+
+local trace_refs = nil -- [name] -> dataref table (nil until first task run)
+local trace_prev = {} -- [name] -> last observed value
+local trace_frame = 0
+local trace_last_event = "(none)"
+
+--- Human-readable ring label: outer == coarse/MHz ring, inner == fine/kHz ring.
+local function radio_trace_cf_label(cf)
+	if cf == "outer" then
+		return "outer(coarse/MHz)"
+	elseif cf == "inner" then
+		return "inner(fine/kHz)"
+	end
+	return tostring(cf)
+end
+
+--- Format current values of all watched datarefs, e.g.
+--- "com1_stdby_freq_hz=123450000 com1_standby_frequency_hz_833=123450 ..."
+function dispatch._radio_trace_snapshot()
+	if trace_refs == nil then
+		return "(trace not initialized yet)"
+	end
+	local parts = {}
+	for _, name in ipairs(TRACE_DATAREFS) do
+		local dr = trace_refs[name]
+		local short = name:match("([^/]+)$")
+		if dr == nil then
+			parts[#parts + 1] = short .. "=nil"
+		else
+			parts[#parts + 1] = string.format("%s=%s", short, tostring(dr[0]))
+		end
+	end
+	return table.concat(parts, " ")
+end
+
+--- Record the context of the event that most recently touched a radio.
+local function trace_set_event(text)
+	trace_last_event = string.format("f%d %s", trace_frame, text)
+end
+
+--- Log one knob detent on a knob channel (with pre-command dataref snapshot).
+local function radio_trace_detent(dir, ring, idx, cmd)
+	local labels = channel_map_labels[current_mode] and channel_map_labels[current_mode][current_selection]
+	local ch_label = labels and labels[idx] or "?"
+	trace_set_event(
+		string.format(
+			"KNOB %s ring=%s mode=%s sel=%s ch%d(%s) cmd=%s",
+			dir,
+			ring,
+			tostring(current_mode),
+			tostring(current_selection),
+			idx,
+			tostring(ch_label),
+			tostring(cmd)
+		)
+	)
+	log.info("[RADIO-TRACE] DETENT " .. trace_last_event .. " | values: " .. dispatch._radio_trace_snapshot())
+end
+
+--- Per-frame task: detect changes in the watched datarefs and log them.
+--- Registered from BravoMultiMode.lua via do_every_frame('radio_trace_task').
+function dispatch.radio_trace_task()
+	-- Lazy init: resolve datarefs on the first frame (aircraft fully loaded).
+	if trace_refs == nil then
+		trace_refs = {}
+		local found = 0
+		for _, name in ipairs(TRACE_DATAREFS) do
+			local dr = util.safe_dataref_lookup(name)
+			if dr ~= nil then
+				trace_refs[name] = dr
+				trace_prev[name] = dr[0]
+				found = found + 1
+			end
+		end
+		log.info("[RADIO-TRACE] initialized, watching " .. found .. "/" .. #TRACE_DATAREFS .. " datarefs")
+		log.info("[RADIO-TRACE] init values: " .. dispatch._radio_trace_snapshot())
+	end
+
+	for _, name in ipairs(TRACE_DATAREFS) do
+		local dr = trace_refs[name]
+		if dr ~= nil then
+			local val = dr[0]
+			local prev = trace_prev[name]
+			if val ~= prev then
+				local short = name:match("([^/]+)$")
+				log.info(
+					string.format(
+						"[RADIO-TRACE] CHANGE %s: %s -> %s (delta=%s) | last event: %s",
+						short,
+						tostring(prev),
+						tostring(val),
+						tostring(val - prev),
+						trace_last_event
+					)
+				)
+				trace_prev[name] = val
+			end
+		end
+	end
+
+	trace_frame = trace_frame + 1
+end
+
+-- ============================================================
 -- Public: Mode Cycling
 -- ============================================================
 
@@ -591,9 +740,23 @@ function dispatch.cycle_cf_mode()
 	end
 
 	local outer_inner_modes = { "outer", "inner" }
+	local old_cf_mode = current_cf_mode
 	local index = util.find(outer_inner_modes, current_cf_mode)
 	index = (index % #outer_inner_modes) + 1
 	current_cf_mode = outer_inner_modes[index]
+
+	-- [RADIO-TRACE] ring switch event (coarse <-> fine)
+	trace_set_event(
+		string.format(
+			"RING SWITCH %s -> %s | mode=%s sel=%s",
+			radio_trace_cf_label(old_cf_mode),
+			radio_trace_cf_label(current_cf_mode),
+			tostring(current_mode),
+			tostring(current_selection)
+		)
+	)
+	log.info("[RADIO-TRACE] " .. trace_last_event .. " | values: " .. dispatch._radio_trace_snapshot())
+
 	return current_cf_mode
 end
 
@@ -866,8 +1029,10 @@ function dispatch.knob_increase()
 			inner = channel["INNER"]
 		end
 		if inner and inner["UP"] then
+			radio_trace_detent("UP", "inner(fine/kHz)", idx, inner["UP"])
 			command_once_fn(inner["UP"])
 		elseif channel and channel["UP"] then
+			radio_trace_detent("UP", "outer(coarse/MHz)", idx, channel["UP"])
 			command_once_fn(channel["UP"])
 		else
 			log.debug("No UP action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
@@ -918,8 +1083,10 @@ function dispatch.knob_decrease()
 			inner = channel["INNER"]
 		end
 		if inner and inner["DOWN"] then
+			radio_trace_detent("DOWN", "inner(fine/kHz)", idx, inner["DOWN"])
 			command_once_fn(inner["DOWN"])
 		elseif channel and channel["DOWN"] then
+			radio_trace_detent("DOWN", "outer(coarse/MHz)", idx, channel["DOWN"])
 			command_once_fn(channel["DOWN"])
 		else
 			log.debug("No DOWN action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
@@ -973,10 +1140,37 @@ function dispatch.channel_has_inner(mode, sel)
 	return channel ~= nil and channel["INNER"] ~= nil
 end
 
+--- Resolve a dataref-backed ring label.  The dataref is looked up lazily and
+--- cached on *dyn*.  Quarantine-safe: XPLMFindDataRef is checked before
+--- dataref_table, so a missing dataref never triggers the FlyWithLua
+--- quarantine path, and a not-yet-loaded one is retried silently on later
+--- frames.  Returns the label matching the dataref value (>= 0.5 -> label1,
+--- else label0), or nil when there is no dynamic source / value yet.
+local function dynamic_ring_label(dyn)
+	if dyn == nil then
+		return nil
+	end
+	if dyn.dr == nil then
+		if XPLMFindDataRef ~= nil and XPLMFindDataRef(dyn.path) ~= nil then
+			dyn.dr = dataref_table(dyn.path)
+		else
+			return nil
+		end
+	end
+	local v = dyn.dr[1]
+	if v == nil then
+		return nil
+	end
+	return (v >= 0.5) and dyn.label1 or dyn.label0
+end
+
 --- Label for the currently active ring (outer/inner) of the selected channel.
 --- Returns the CHn_KNOB_LABELS entry matching current_cf_mode when the
 --- channel defines inner-ring commands and per-channel knob labels; nil
 --- otherwise (simple channels fall back to the channel name in the UI).
+--- A channel may additionally attach a dataref-backed label to either ring
+--- (OUTER/INNER_RING_LABEL_DR); when present and the dataref resolves, it
+--- takes precedence over the static KNOB_LABELS entry for that ring.
 function dispatch.get_channel_ring_label(mode, sel)
 	local channel_action = channel_map_actions[mode] and channel_map_actions[mode][sel]
 	if not channel_action then
@@ -989,9 +1183,9 @@ function dispatch.get_channel_ring_label(mode, sel)
 	end
 	local labels = channel["LABELS"]
 	if current_cf_mode == "inner" then
-		return labels[2] or labels[1]
+		return dynamic_ring_label(channel["INNER_RING_LABEL_DR"]) or labels[2] or labels[1]
 	end
-	return labels[1]
+	return dynamic_ring_label(channel["OUTER_RING_LABEL_DR"]) or labels[1]
 end
 
 --- Channel label list for a mode/selection, or nil.
@@ -1277,6 +1471,34 @@ function dispatch.button_has_hold(mode, sel, button_name)
 		return false
 	end
 	return sel_map[button_name] == true
+end
+
+--- Public: whether a button's hold action opens the channel-selection popup
+--- (as opposed to firing a direct command). The UI uses this to draw a
+--- distinct "menu" marker instead of the plain hold dot.
+--- Mirrors button_has_hold()'s lookup order: mode-level first, then
+--- selection-aware entries. A hold counts as a popup when its action string
+--- contains the channel_list_open token.
+local CHANNEL_LIST_OPEN_TOKEN = "channel_list_open"
+
+function dispatch.button_hold_is_popup(mode, sel, button_name)
+	if not dispatch.button_has_hold(mode, sel, button_name) then
+		return false
+	end
+	local mode_actions = button_map_actions[mode]
+	if type(mode_actions) ~= "table" then
+		return false
+	end
+	-- Mode-level (ALT-selection) actions live directly under [mode][btn].
+	local btn_actions = mode_actions[button_name]
+	local action = type(btn_actions) == "table" and btn_actions["ON_HOLD"] or nil
+	if action == nil then
+		-- Selection-aware actions live under [mode][sel][btn].
+		local sel_actions = mode_actions[sel]
+		local sel_btn = type(sel_actions) == "table" and sel_actions[button_name] or nil
+		action = type(sel_btn) == "table" and sel_btn["ON_HOLD"] or nil
+	end
+	return type(action) == "string" and action:find(CHANNEL_LIST_OPEN_TOKEN, 1, true) ~= nil
 end
 
 --- Public: whether a button is currently pressed (for UI hold color).

@@ -203,6 +203,8 @@ function config.validate_keys(nav_bindings, context)
 				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_INNER_UP")
 				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_INNER_DOWN")
 				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_KNOB_LABELS")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_OUTER_RING_LABEL_DR")
+				add_key(mode .. "_" .. selection .. "_CH" .. n .. "_INNER_RING_LABEL_DR")
 			end
 		end
 	end
@@ -368,6 +370,21 @@ function config.validate_values(nav_bindings, context)
 					key = key,
 					value = value_string,
 					reason = "Invalid number of values for CHANNEL_LABELS. Expected at least 2, but found "
+						.. #values
+						.. ".",
+				})
+			end
+		elseif util.ends_with(key, "_RING_LABEL_DR") then
+			-- Dataref-backed ring labels are a dataref path plus display text,
+			-- not commands: format '<dataref>,<label0>,<label1>'. Only check
+			-- the format; the dataref itself is resolved lazily at runtime.
+			local values = util.create_table(value_string)
+			if #values ~= 3 or values[1] == "" or values[2] == "" or values[3] == "" then
+				table.insert(invalid_value_entries, {
+					key = key,
+					value = value_string,
+					reason = "Invalid format for RING_LABEL_DR. Expected '<dataref>,<label0>,<label1>' "
+						.. "(3 non-empty comma-separated values), but found "
 						.. #values
 						.. ".",
 				})
