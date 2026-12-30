@@ -51,6 +51,26 @@ local current_cf_mode = "outer"
 local current_switch_mode = "up"
 local mode_select = false
 
+-- Auto-view state: moves the 3-D view to the panel area configured for the
+-- current mode/selection while the user works, then returns to the configured
+-- view after a period of inactivity. See the Auto View section below.
+local auto_view_enabled = false
+local auto_view_state = "idle" -- "idle" | "pending" | "showing"
+local auto_view_pending_view = nil -- command waiting for the switch debounce
+local auto_view_pending_since = 0
+local auto_view_showing_since = 0
+local auto_view_current_view = nil -- command last fired (suppresses re-snaps)
+local auto_view_return_cmd = nil -- VIEW_RETURN command string (nil = stay put)
+local auto_view_restore = false -- VIEW_RETURN = "restore" (head-pose restore)
+local auto_view_saved_pose = nil -- {x, y, z, heading, pitch} captured pre-jump
+local auto_view_switch_delay = 1.0
+local auto_view_return_delay = 1.0
+local auto_view_button_activity = false -- VIEW_BUTTON_ACTIVITY = "on": any
+-- button press acts like knob detent activity (instant jump when idle,
+-- return-timer refresh while showing); "off" = only 3-way switch buttons
+local auto_view_mode_at_press = nil -- mode when MODE SELECT was pressed; the
+-- view jump for mode cycling fires when the button is released
+
 -- Precision selection set: "<MODE>_<SEL>" tokens from KNOB_PRECISION_SELECTIONS.
 -- When the current selection is one of these, the decoder uses the aggressive
 -- rotary dedupe window (bounce-echo suppression for fine selections such as
@@ -156,6 +176,46 @@ function dispatch.init(bindings, ctx)
 	dispatch:_build_twist_knob_action_map()
 
 	channel_select_timeout = tonumber(nav_bindings.KNOB_CHANNEL_TIMEOUT) or 4.0
+
+	-- Auto-view config: per-mode <MODE>_VIEW and per-selection
+	-- <MODE>_<SEL>_VIEW commands, the VIEW_RETURN target and the two delays.
+	auto_view_switch_delay = tonumber(nav_bindings.VIEW_SWITCH_DELAY) or 1.0
+	auto_view_return_delay = tonumber(nav_bindings.VIEW_RETURN_DELAY) or 1.0
+	auto_view_button_activity = string.lower(nav_bindings.VIEW_BUTTON_ACTIVITY or "off") == "on"
+	auto_view_restore = nav_bindings.VIEW_RETURN == "restore"
+	if not auto_view_restore then
+		auto_view_return_cmd = nav_bindings.VIEW_RETURN
+	end
+	auto_view_enabled = false
+	for _, mode in ipairs(modes) do
+		if util.is_string(nav_bindings[mode .. "_VIEW"]) then
+			auto_view_enabled = true
+		else
+			for _, sel in ipairs(default_selections) do
+				if util.is_string(nav_bindings[mode .. "_" .. sel .. "_VIEW"]) then
+					auto_view_enabled = true
+					break
+				end
+			end
+		end
+		if auto_view_enabled then
+			break
+		end
+	end
+	if auto_view_enabled then
+		log.info(
+			string.format(
+				"Auto-view: enabled (switch delay %.1fs, return delay %.1fs, return %s, button activity %s)",
+				auto_view_switch_delay,
+				auto_view_return_delay,
+				auto_view_restore and "head-pose restore" or (auto_view_return_cmd or "none (stay put)"),
+				auto_view_button_activity and "on" or "off"
+			)
+		)
+		if auto_view_restore and (get_pilots_head == nil or set_pilots_head == nil) then
+			log.warning("Auto-view: VIEW_RETURN 'restore' requested but set/get_pilots_head unavailable")
+		end
+	end
 
 	-- Precision selections: "<MODE>_<SEL>" tokens that use the aggressive
 	-- rotary dedupe window (see dispatch.is_knob_precision_context).
@@ -708,6 +768,7 @@ function dispatch.cycle_mode_up()
 	local index = util.find(modes, current_mode)
 	index = (index % #modes) + 1
 	current_mode = modes[index]
+	dispatch.auto_view_mode_changed()
 	return current_mode
 end
 
@@ -717,6 +778,7 @@ function dispatch.cycle_mode_down()
 	local index = util.find(modes, current_mode)
 	index = ((index - 2) % #modes) + 1
 	current_mode = modes[index]
+	dispatch.auto_view_mode_changed()
 	return current_mode
 end
 
@@ -771,12 +833,23 @@ end
 
 --- Activate mode select (knob controls mode instead of selection)
 function dispatch.activate_mode_select()
+	-- The press callback fires EVERY FRAME while the button is held
+	-- (FlyWithLua create_command 4th argument), so the mode at press time
+	-- must only be recorded on the press transition; otherwise it would be
+	-- re-recorded after every knob detent and the release hook would see
+	-- "no mode change" and never jump.
+	if not mode_select then
+		auto_view_mode_at_press = current_mode
+	end
 	mode_select = true
 end
 
---- Deactivate mode select
+--- Deactivate mode select. Auto-view: the jump to the final mode's view
+-- fires here (on button release), so cycling through modes does not flap
+-- the view. See dispatch.auto_view_mode_select_released().
 function dispatch.deactivate_mode_select()
 	mode_select = false
+	dispatch.auto_view_mode_select_released()
 end
 
 -- ============================================================
@@ -796,6 +869,7 @@ function dispatch.set_selector_index(idx, on_update)
 		dispatch._set_current_selection_label(new_label)
 		dispatch.cancel_channel_list(true)
 		current_selection = default_selections[idx]
+		dispatch.auto_view_selection_changed()
 		if on_update then
 			on_update()
 		end
@@ -832,6 +906,10 @@ local function _trigger_button_command(button_name)
 	if not cmds then
 		return
 	end
+
+	-- Auto-view: 3-way switch buttons jump straight to their panel view;
+	-- all other button types never move the view. See the Auto View section.
+	dispatch.auto_view_button_pressed(button_name)
 
 	local is_continuous = command_state[button_name] and command_state[button_name].is_continuous_mode
 	local phase = command_state[button_name] and command_state[button_name].phase or "begin"
@@ -1012,6 +1090,18 @@ function dispatch.knob_increase()
 		return
 	end
 
+	-- Auto-view: knob detents keep the panel view up (or bring it back when
+	-- the view already returned), since the tuned value is not visible from
+	-- the front view. Only fires when the knob is actually assigned to
+	-- something in this mode/selection. Mode-select cycling is handled by
+	-- the mode-release hook.
+	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
+	local current_action = twist_knob_map_actions[current_mode]
+		and twist_knob_map_actions[current_mode][current_selection]
+	if channel_select_active or channel_action or current_action then
+		dispatch.auto_view_knob_activity()
+	end
+
 	-- Channel selection list open: knob scrolls the highlighted row
 	if channel_select_active then
 		dispatch.channel_select_move(1)
@@ -1020,7 +1110,6 @@ function dispatch.knob_increase()
 
 	-- Channel-aware selection: knob drives the currently selected channel,
 	-- honoring the inner ring when the channel defines one and cf mode is inner.
-	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
 	if channel_action then
 		local idx = channel_current[current_mode][current_selection] or 1
 		local channel = channel_action[idx]
@@ -1039,9 +1128,6 @@ function dispatch.knob_increase()
 		end
 		return
 	end
-
-	local current_action = twist_knob_map_actions[current_mode]
-		and twist_knob_map_actions[current_mode][current_selection]
 
 	if not current_action then
 		return
@@ -1066,6 +1152,14 @@ function dispatch.knob_decrease()
 		return
 	end
 
+	-- Auto-view: see knob_increase().
+	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
+	local current_action = twist_knob_map_actions[current_mode]
+		and twist_knob_map_actions[current_mode][current_selection]
+	if channel_select_active or channel_action or current_action then
+		dispatch.auto_view_knob_activity()
+	end
+
 	-- Channel selection list open: knob scrolls the highlighted row
 	if channel_select_active then
 		dispatch.channel_select_move(-1)
@@ -1074,7 +1168,6 @@ function dispatch.knob_decrease()
 
 	-- Channel-aware selection: knob drives the currently selected channel,
 	-- honoring the inner ring when the channel defines one and cf mode is inner.
-	local channel_action = channel_map_actions[current_mode] and channel_map_actions[current_mode][current_selection]
 	if channel_action then
 		local idx = channel_current[current_mode][current_selection] or 1
 		local channel = channel_action[idx]
@@ -1093,9 +1186,6 @@ function dispatch.knob_decrease()
 		end
 		return
 	end
-
-	local current_action = twist_knob_map_actions[current_mode]
-		and twist_knob_map_actions[current_mode][current_selection]
 
 	if not current_action then
 		return
@@ -1282,6 +1372,225 @@ function dispatch.tick_channel_select()
 	if channel_select_active and (os.clock() - channel_select_open_time) > channel_select_timeout then
 		log.info("Knob channel list timed out - cancelling")
 		dispatch.cancel_channel_list(true)
+	end
+end
+
+-- ============================================================
+-- Public: Auto View (panel-area view switching)
+-- ============================================================
+-- Moves the 3-D view to the panel area being worked on and returns to the
+-- configured view after a period of inactivity. State machine:
+--   idle     -> a debounced target starts "pending"
+--   pending  -> switch delay elapsed: jump to "showing" (or return home
+--                when the target is the return view)
+--   showing  -> activity (knob/selector/mode) resets the return timer;
+--                return delay elapsed: fire VIEW_RETURN, back to "idle"
+-- Triggers:
+--   MODE SELECT held + knob  -> no view movement while cycling; one jump to
+--                               the final mode's view on button release
+--   knob (assigned, no MODE SELECT) -> immediate jump / keep panel up
+--   3-way switch buttons (UP/DOWN action pairs) -> immediate jump
+--   5-position selector -> debounced jump (VIEW_SWITCH_DELAY)
+--   all other buttons -> never move the view
+-- View resolution per (mode, selection): <MODE>_<SEL>_VIEW override first,
+-- then <MODE>_VIEW. No view configured => no jump.
+
+--- Resolve the view command for a mode/selection, or nil if none is set.
+-- Callers decide what to do when the result equals the return view (see
+-- auto_view_mode_changed / auto_view_selection_changed / tick_auto_view).
+local function auto_view_resolve(mode, sel)
+	if sel ~= nil then
+		local sel_view = nav_bindings[mode .. "_" .. sel .. "_VIEW"]
+		if util.is_string(sel_view) and sel_view ~= "" then
+			return sel_view
+		end
+	end
+	local mode_view = nav_bindings[mode .. "_VIEW"]
+	if util.is_string(mode_view) and mode_view ~= "" then
+		return mode_view
+	end
+	return nil
+end
+
+--- Fire a view command and enter the "showing" state. Re-firing the command
+-- that is already up (or already pending) only refreshes the return timer:
+-- re-firing a quick-look command toggles X-Plane back to the previously
+-- viewed spot, so it must never happen for the same view. This also covers
+-- the per-frame selector sync, which schedules a debounced jump to the same
+-- view right after a mode button already jumped there.
+-- The head pose is captured once per visit (only when leaving idle/pending),
+-- so chained jumps while the panel view is up do not clobber the restore point.
+local function auto_view_fire(view_cmd)
+	if view_cmd == auto_view_current_view and (auto_view_state == "showing" or auto_view_state == "pending") then
+		auto_view_pending_view = nil
+		auto_view_state = "showing"
+		auto_view_showing_since = os.clock()
+		return
+	end
+	if auto_view_state ~= "showing" and auto_view_restore and get_pilots_head ~= nil and set_pilots_head ~= nil then
+		auto_view_saved_pose = { get_pilots_head() }
+	end
+	command_once_fn(view_cmd)
+	auto_view_current_view = view_cmd
+	auto_view_state = "showing"
+	auto_view_showing_since = os.clock()
+	log.info("Auto-view: jumped to '" .. view_cmd .. "' (mode " .. tostring(current_mode) .. ")")
+end
+
+--- Return to the configured view (VIEW_RETURN) and go idle.
+local function auto_view_return()
+	if auto_view_restore and auto_view_saved_pose ~= nil and set_pilots_head ~= nil then
+		local pose = auto_view_saved_pose
+		set_pilots_head(pose[1], pose[2], pose[3], pose[4], pose[5])
+		auto_view_saved_pose = nil
+		log.info("Auto-view: restored pre-jump view pose")
+	elseif auto_view_return_cmd ~= nil then
+		command_once_fn(auto_view_return_cmd)
+		log.info("Auto-view: returned to '" .. auto_view_return_cmd .. "'")
+	end
+	auto_view_current_view = nil
+	auto_view_state = "idle"
+end
+
+--- Handle a resolved view target right away: a target equal to the return
+-- view goes back there only when not already idle (idle means we are at the
+-- return view, and re-firing the same quick-look command would toggle away).
+local function auto_view_handle_target(view)
+	if view == nil then
+		return
+	end
+	if view == auto_view_return_cmd then
+		if auto_view_state ~= "idle" then
+			auto_view_return()
+		end
+		return
+	end
+	auto_view_fire(view)
+end
+
+--- Mode changed. While MODE SELECT is held (knob cycling through modes) the
+-- view does not move at all; the jump happens once on button release (see
+-- auto_view_mode_select_released). Mode changes outside mode select are
+-- debounced like selector changes, so fast cycling never flaps the view.
+function dispatch.auto_view_mode_changed()
+	if not auto_view_enabled then
+		return
+	end
+	if mode_select then
+		return
+	end
+	local view = auto_view_resolve(current_mode, current_selection)
+	if view == nil then
+		return
+	end
+	auto_view_state = "pending"
+	auto_view_pending_view = view
+	auto_view_pending_since = os.clock()
+end
+
+--- MODE SELECT released: jump to the final mode's view if cycling actually
+-- changed the mode.
+function dispatch.auto_view_mode_select_released()
+	local changed = auto_view_mode_at_press ~= nil and auto_view_mode_at_press ~= current_mode
+	auto_view_mode_at_press = nil
+	if not auto_view_enabled or not changed then
+		return
+	end
+	auto_view_handle_target(auto_view_resolve(current_mode, current_selection))
+end
+
+--- A button counts as a 3-way switch control when its action entry defines
+-- UP/DOWN sub-actions (the ^^/vv arrow model); plain momentary buttons only
+-- carry ON_CLICK / CHANNELS.
+local function auto_view_button_is_switch(button_name)
+	local entry = button_map_actions[current_mode] and button_map_actions[current_mode][button_name]
+	if util.is_table(entry) and (util.is_table(entry["UP"]) or util.is_table(entry["DOWN"])) then
+		return true
+	end
+	local sel_entry = button_map_actions[current_mode]
+		and button_map_actions[current_mode][current_selection]
+		and button_map_actions[current_mode][current_selection][button_name]
+	return util.is_table(sel_entry) and (util.is_table(sel_entry["UP"]) or util.is_table(sel_entry["DOWN"]))
+end
+
+--- Button triggered: 3-way switch buttons always move the view, and then
+-- instantly. With VIEW_BUTTON_ACTIVITY = "on" every button behaves like knob
+-- detent activity (instant jump when idle, return-timer refresh while the
+-- view is showing); with "off" all other button types never change the view.
+function dispatch.auto_view_button_pressed(button_name)
+	if not auto_view_enabled then
+		return
+	end
+	if auto_view_button_activity or auto_view_button_is_switch(button_name) then
+		auto_view_handle_target(auto_view_resolve(current_mode, current_selection))
+	end
+end
+
+--- Selector turned: schedule a debounced jump to the new selection's view,
+-- so cycling through intermediate selections does not flap the view. A
+-- target equal to the return view is scheduled like any other jump (the
+-- tick turns it into an immediate return); when already idle we are at the
+-- return view, so there is nothing to do.
+function dispatch.auto_view_selection_changed()
+	if not auto_view_enabled then
+		return
+	end
+	-- Selector sync while MODE SELECT is held (mode cycling) must not queue
+	-- jumps to intermediate modes; the release hook handles the view.
+	if mode_select then
+		return
+	end
+	local view = auto_view_resolve(current_mode, current_selection)
+	if view == nil then
+		return
+	end
+	if view == auto_view_return_cmd and auto_view_state == "idle" then
+		return
+	end
+	auto_view_state = "pending"
+	auto_view_pending_view = view
+	auto_view_pending_since = os.clock()
+end
+
+--- Knob detent: keep the panel up while showing; jump immediately when back
+-- at the front view (the value being tuned is not visible from there).
+function dispatch.auto_view_knob_activity()
+	if not auto_view_enabled then
+		return
+	end
+	if auto_view_state == "showing" then
+		auto_view_showing_since = os.clock()
+	elseif auto_view_state == "idle" then
+		local view = auto_view_resolve(current_mode, current_selection)
+		-- A target equal to the return view means we are already at the
+		-- right spot (idle); re-firing would toggle away.
+		if view ~= nil and view ~= auto_view_return_cmd then
+			auto_view_fire(view)
+		end
+	end
+	-- "pending": the debounce is already running towards this same view.
+end
+
+--- Per-frame tick: fire the debounced jump, or return after inactivity.
+function dispatch.tick_auto_view()
+	if not auto_view_enabled then
+		return
+	end
+	local now = os.clock()
+	if auto_view_state == "pending" then
+		if (now - auto_view_pending_since) >= auto_view_switch_delay then
+			local view = auto_view_pending_view
+			auto_view_pending_view = nil
+			if view == auto_view_return_cmd then
+				auto_view_return()
+			else
+				auto_view_fire(view)
+			end
+		end
+	elseif auto_view_state == "showing" then
+		if (now - auto_view_showing_since) >= auto_view_return_delay then
+			auto_view_return()
+		end
 	end
 end
 

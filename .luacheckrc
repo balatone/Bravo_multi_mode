@@ -125,6 +125,10 @@ globals = {
 	"huge_bubble",
 	"logMsg",
 
+	-- FlyWithLua 3-D view / head pose (Bravo++ auto-view restore mode)
+	"get_pilots_head",
+	"set_pilots_head",
+
 	-- Lua standard library extensions / host libs
 	"bit",
 	"unpack",

@@ -756,6 +756,15 @@ end
 dispatch_callbacks.channel_select_tick = channel_select_tick
 do_every_frame("bravo_dispatch('channel_select_tick')")
 
+-- Function to advance the auto-view state machine (debounced panel jump and
+-- automatic return to the front view). See dispatch.tick_auto_view().
+local function auto_view_tick()
+	dispatch.tick_auto_view()
+end
+
+dispatch_callbacks.auto_view_tick = auto_view_tick
+do_every_frame("bravo_dispatch('auto_view_tick')")
+
 -- Radio tuning trace task: per-frame watcher of the COM standby frequency
 -- datarefs + ring-switch/knob-detent event log (COM 8.33 kHz extra-step
 -- investigation). See dispatch.radio_trace_task().

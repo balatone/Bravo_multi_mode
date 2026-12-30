@@ -192,8 +192,15 @@ function config.validate_keys(nav_bindings, context)
 
 	-- Button Labels: MODE_SELECTION_BUTTON_LABELS
 	add_key("KNOB_CHANNEL_TIMEOUT")
+	-- Auto-view keys (see dispatch.lua "Public: Auto View")
+	add_key("VIEW_RETURN")
+	add_key("VIEW_SWITCH_DELAY")
+	add_key("VIEW_RETURN_DELAY")
+	add_key("VIEW_BUTTON_ACTIVITY")
 	for _, mode in ipairs(modes) do
+		add_key(mode .. "_VIEW")
 		for _, selection in ipairs(default_selections) do
+			add_key(mode .. "_" .. selection .. "_VIEW")
 			add_key(mode .. "_" .. selection .. "_BUTTON_LABELS")
 			add_key(mode .. "_" .. selection .. "_KNOB_LABELS")
 			add_key(mode .. "_" .. selection .. "_CHANNEL_LABELS")
@@ -508,6 +515,32 @@ function config.validate_values(nav_bindings, context)
 					})
 				end
 			end
+		elseif key == "VIEW_RETURN" then
+			-- Either the special 'restore' value (head-pose restore via
+			-- set/get_pilots_head) or an X-Plane view command such as
+			-- sim/view/quick_look_5.
+			if value_string ~= "restore" and not util.safe_command_lookup(value_string) then
+				table.insert(invalid_value_entries, {
+					key = key,
+					value = value_string,
+					reason = "VIEW_RETURN must be 'restore' or a valid X-Plane command, but '" .. tostring(
+						value_string
+					) .. "' is not a valid X-Plane Command or caused an error during lookup.",
+				})
+			end
+		elseif key == "VIEW_BUTTON_ACTIVITY" then
+			-- 'on'/'off' toggle: when 'on', any button press acts like knob
+			-- detent activity (instant jump to the assigned view when idle,
+			-- return-timer refresh while the view is showing); when 'off',
+			-- only 3-way switch buttons move the view.
+			local normalized = string.lower(value_string)
+			if normalized ~= "on" and normalized ~= "off" then
+				table.insert(invalid_value_entries, {
+					key = key,
+					value = value_string,
+					reason = "VIEW_BUTTON_ACTIVITY must be 'on' or 'off', but got '" .. tostring(value_string) .. "'.",
+				})
+			end
 		elseif
 			key == "TRIM_INCREMENT"
 			or key == "TRIM_BOOST"
@@ -520,6 +553,8 @@ function config.validate_values(nav_bindings, context)
 			or key == "ROTARY_DEDUPE_WINDOW"
 			or key == "ROTARY_PRECISION_WINDOW"
 			or key == "ROTARY_FAST_WINDOW"
+			or key == "VIEW_SWITCH_DELAY"
+			or key == "VIEW_RETURN_DELAY"
 		then
 			local num_value = tonumber(value_string)
 			if num_value == nil then
