@@ -935,10 +935,10 @@ bravo_decoder.set_handlers({
 				set_current_selector(new)
 			else
 				-- leave as debug info until mapping is confirmed
-				log.info("Decoder: selector change raw=" .. tostring(new))
+				log.debug("Decoder: selector change raw=" .. tostring(new))
 			end
 		else
-			log.info("Decoder: selector change (non-numeric) " .. tostring(new))
+			log.debug("Decoder: selector change (non-numeric) " .. tostring(new))
 		end
 	end,
 	on_rotary_cw = function()
@@ -953,7 +953,7 @@ bravo_decoder.set_handlers({
 		elseif v == "up" then
 			pcall(dispatch.trim_nose_up)
 		else
-			log.info("Decoder: trim change raw=" .. tostring(v))
+			log.debug("Decoder: trim change raw=" .. tostring(v))
 		end
 	end,
 })

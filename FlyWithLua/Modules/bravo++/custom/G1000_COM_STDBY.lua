@@ -63,7 +63,7 @@ end
 --- Reset all G1000 COM state to defaults. Call this when the aircraft changes or flight is reloaded.
 local function reset_state()
 	G1000_COM_STATE_DR[0] = 0
-	log.info("G1000 COM state reset")
+	log.debug("G1000 COM state reset")
 end
 
 -- Read checkpoint once at init (only I/O at startup)
@@ -92,7 +92,7 @@ function G1000_COM_STDBY_detect_aircraft_change()
 
 	-- Detect: flight reload (total_flight_time_sec went backwards = aircraft was reloaded)
 	if current_flight_time < saved_flight_time then
-		log.info(
+		log.debug(
 			"G1000: state reset (flight reloaded, flight_time "
 				.. tostring(saved_flight_time)
 				.. " -> "

@@ -402,7 +402,6 @@ function dispatch:_build_button_action_map()
 				local key = modes[i] .. "_" .. sel
 				local full_key = key .. "_" .. btn .. "_BUTTON"
 				local bindings = util.create_table(nav_bindings[full_key])
-				local is_select_context_aware = false
 
 				-- Optional channel-aware button: per-channel commands
 				-- (<SEL>_<BTN>_CHn_BUTTON) resolved against the currently
@@ -443,7 +442,6 @@ function dispatch:_build_button_action_map()
 					end
 					if has_channel_button then
 						button_map_actions[modes[i]][sel][btn]["CHANNELS"] = channels
-						is_select_context_aware = true
 					end
 				end
 
@@ -470,8 +468,6 @@ function dispatch:_build_button_action_map()
 							"Adding " .. long_key .. " = " .. nav_bindings[long_key] .. " for ON_LONG_CLICK/ON_HOLD"
 						)
 					end
-
-					is_select_context_aware = true
 				else
 					-- Selection-aware buttons with UP/DOWN switch behavior
 					local is_current_button_a_switch = false
@@ -497,20 +493,12 @@ function dispatch:_build_button_action_map()
 							)
 
 							is_current_button_a_switch = true
-							is_select_context_aware = true
 						end
 					end
 
 					if is_current_button_a_switch then
 						button_is_switch_map[modes[i]][sel][btn] = is_current_button_a_switch
 					end
-				end
-
-				if not is_select_context_aware and sel == "ALT" then
-					log.info(
-						"************* Adding is switch to ALL ************ "
-							.. tostring(button_is_switch_map[modes[i]]["ALL"][btn])
-					)
 				end
 			end
 		end
@@ -1209,7 +1197,7 @@ function dispatch.open_channel_list()
 	channel_select_active = true
 	channel_select_index = channel_current[current_mode][current_selection] or 1
 	channel_select_open_time = os.clock()
-	log.info(
+	log.debug(
 		"Knob channel list opened for "
 			.. current_mode
 			.. " "
@@ -1230,7 +1218,7 @@ function dispatch.confirm_channel_list()
 
 	channel_current[current_mode][current_selection] = channel_select_index
 	channel_select_active = false
-	log.info(
+	log.debug(
 		"Knob channel list confirmed: CH"
 			.. channel_select_index
 			.. " ("
@@ -1247,7 +1235,7 @@ function dispatch.cancel_channel_list(silent)
 
 	channel_select_active = false
 	if not silent then
-		log.info("Knob channel list cancelled")
+		log.debug("Knob channel list cancelled")
 	end
 end
 
@@ -1269,7 +1257,7 @@ end
 --- Per-frame tick: auto-cancel the list after the timeout.
 function dispatch.tick_channel_select()
 	if channel_select_active and (os.clock() - channel_select_open_time) > channel_select_timeout then
-		log.info("Knob channel list timed out - cancelling")
+		log.debug("Knob channel list timed out - cancelling")
 		dispatch.cancel_channel_list(true)
 	end
 end
@@ -1378,7 +1366,7 @@ local function auto_view_watchdog()
 	local dp = auto_view_angle_diff(head_pitch, auto_view_watch_baseline[5])
 	local rot_dev = math.sqrt(dh * dh + dp * dp)
 	if dist > auto_view_manual_move or rot_dev > auto_view_manual_rotate then
-		log.info(
+		log.debug(
 			string.format(
 				"Auto-view: manual view change detected (dev %.2f m / %.1f deg); return cancelled",
 				dist,
@@ -1416,7 +1404,7 @@ local function auto_view_fire(view_cmd)
 	auto_view_current_view = view_cmd
 	auto_view_state = "showing"
 	auto_view_showing_since = os.clock()
-	log.info("Auto-view: jumped to '" .. view_cmd .. "' (mode " .. tostring(current_mode) .. ")")
+	log.debug("Auto-view: jumped to '" .. view_cmd .. "' (mode " .. tostring(current_mode) .. ")")
 end
 
 --- Return to the configured view (VIEW_RETURN) and go idle.
@@ -1425,10 +1413,10 @@ local function auto_view_return()
 		local pose = auto_view_saved_pose
 		set_pilots_head(pose[1], pose[2], pose[3], pose[4], pose[5])
 		auto_view_saved_pose = nil
-		log.info("Auto-view: restored pre-jump view pose")
+		log.debug("Auto-view: restored pre-jump view pose")
 	elseif auto_view_return_cmd ~= nil then
 		command_once_fn(auto_view_return_cmd)
-		log.info("Auto-view: returned to '" .. auto_view_return_cmd .. "'")
+		log.debug("Auto-view: returned to '" .. auto_view_return_cmd .. "'")
 	end
 	auto_view_watch_reset()
 	auto_view_current_view = nil
@@ -1590,7 +1578,7 @@ function dispatch.rocker_switch(rocker_number, dir)
 	local binding = nav_bindings and nav_bindings[key]
 
 	if binding then
-		log.info("Rocker switch " .. rocker_number .. " " .. dir .. ": " .. binding)
+		log.debug("Rocker switch " .. rocker_number .. " " .. dir .. ": " .. binding)
 		command_once_fn(binding)
 	else
 		log.warning("No binding for rocker switch " .. rocker_number .. " " .. dir)

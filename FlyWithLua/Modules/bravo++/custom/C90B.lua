@@ -13,7 +13,7 @@ end
 local aircraft_name = string.sub(AIRCRAFT_FILENAME, 1, string.len(AIRCRAFT_FILENAME) - 4)
 
 if aircraft_name ~= "C90B" then
-	log.info("The current aircraft is not the C90B. The lua script will not be loaded.")
+	log.debug("The current aircraft is not the C90B. The lua script will not be loaded.")
 	return
 else
 	log.info("Loading custom C90B file...")

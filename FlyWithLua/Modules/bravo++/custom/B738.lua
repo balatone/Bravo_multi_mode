@@ -19,7 +19,7 @@ end
 local aircraft_name = string.sub(AIRCRAFT_FILENAME, 1, string.len(AIRCRAFT_FILENAME) - 4)
 
 if aircraft_name ~= "b738" then
-	log.info("The current aircraft is not the b738. The lua script will not be loaded.")
+	log.debug("The current aircraft is not the b738. The lua script will not be loaded.")
 	return
 else
 	log.info("Loading custom B738 file...")
@@ -325,7 +325,7 @@ local function battery_fire_command(direction)
 		log.warning("Battery toggle: command_once failed for " .. cmd .. ": " .. tostring(err))
 		return false
 	end
-	log.info("Battery toggle: fired command " .. cmd)
+	log.debug("Battery toggle: fired command " .. cmd)
 	return true
 end
 
@@ -335,7 +335,7 @@ function handle_battery_toggle()
 		-- (battery_pos IS a registered dataref - the LED reads it fine)
 		local pos = dataref_table("laminar/B738/electric/battery_pos")
 		battery_state = ((tonumber(pos[0]) or 0) > 0) and 1 or 0
-		log.info("Battery toggle: initial state = " .. (battery_state == 1 and "ON" or "OFF"))
+		log.debug("Battery toggle: initial state = " .. (battery_state == 1 and "ON" or "OFF"))
 	end
 
 	if battery_state == 1 then
@@ -347,7 +347,7 @@ function handle_battery_toggle()
 			battery_state = 1
 		end
 	end
-	log.info("Battery toggle: local state now " .. (battery_state == 1 and "ON" or "OFF"))
+	log.debug("Battery toggle: local state now " .. (battery_state == 1 and "ON" or "OFF"))
 end
 
 create_command(
@@ -399,7 +399,7 @@ local function fire_b738_command(cmd, what)
 		log.warning(what .. ": command_once failed for " .. cmd .. ": " .. tostring(err))
 		return false
 	end
-	log.info(what .. ": fired command " .. cmd)
+	log.debug(what .. ": fired command " .. cmd)
 	return true
 end
 
@@ -414,7 +414,7 @@ function handle_park_brake_set()
 		return
 	end
 	if pos > 0 then
-		log.info("Park brake set: already set, no action")
+		log.debug("Park brake set: already set, no action")
 		return
 	end
 	fire_b738_command("sim/flight_controls/brakes_toggle_max", "Park brake set")
@@ -427,7 +427,7 @@ function handle_park_brake_release()
 		return
 	end
 	if pos == 0 then
-		log.info("Park brake release: already released, no action")
+		log.debug("Park brake release: already released, no action")
 		return
 	end
 	fire_b738_command("sim/flight_controls/brakes_toggle_max", "Park brake release")
@@ -459,13 +459,13 @@ function handle_mixture_set(engine, direction)
 	local at_idle = ratio > 0.5
 	if direction == "up" then
 		if at_idle then
-			log.info("Mixture " .. engine .. ": already at idle, no action")
+			log.debug("Mixture " .. engine .. ": already at idle, no action")
 			return
 		end
 		fire_b738_command("laminar/B738/engine/mixture" .. engine .. "_idle", "Mixture " .. engine .. " up")
 	else
 		if not at_idle then
-			log.info("Mixture " .. engine .. ": already at cutoff, no action")
+			log.debug("Mixture " .. engine .. ": already at cutoff, no action")
 			return
 		end
 		fire_b738_command("laminar/B738/engine/mixture" .. engine .. "_cutoff", "Mixture " .. engine .. " down")
