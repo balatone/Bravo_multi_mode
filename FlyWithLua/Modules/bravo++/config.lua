@@ -360,13 +360,11 @@ function config.validate_values(nav_bindings, context)
 			end
 		elseif util.ends_with(key, "_KNOB_LABELS") then
 			local values = util.create_table(value_string)
-			if #values < 1 and #values > 2 then
+			if #values < 1 or #values > 2 then
 				table.insert(invalid_value_entries, {
 					key = key,
 					value = value_string,
-					reason = "Invalid number of values for BUTTON_LABELS. Expected 1 or 2, but found "
-						.. #values
-						.. ".",
+					reason = "Invalid number of values for KNOB_LABELS. Expected 1 or 2, but found " .. #values .. ".",
 				})
 			end
 		elseif util.ends_with(key, "_CHANNEL_LABELS") then

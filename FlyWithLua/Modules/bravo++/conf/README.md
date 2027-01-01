@@ -11,5 +11,7 @@
 | Aerobask Diamond DA42 NG             | [bravo_multi-mode.DA42.cfg](bravo_multi-mode.DA42.cfg)                             | Can be purchased at [X-Plane store](https://store.x-plane.org/Aerobask_c_151.html)                                             |
 | Aerobask Diamond DA62                | [bravo_multi-mode.DA62.cfg](bravo_multi-mode.DA62.cfg)                             | Can be purchased at [X-Plane store](https://store.x-plane.org/Aerobask_c_151.html)                                             |
 | Zibo 737-800X                        | [bravo_multi-mode.b738.cfg](bravo_multi-mode.b738.cfg)                             | Zibo mod version; the aircraft .acf file is named b738.acf.                                                                   |
+| G1000                                | [bravo_multi-mode.g1000.cfg](bravo_multi-mode.g1000.cfg)                           | Reference configuration for G1000.                                                                                            |
+| GNS530/430                           | [bravo_multi-mode.gns530_430.cfg](bravo_multi-mode.gns530_430.cfg)                 | Reference configuration for GNS530/430.                                                                                       |
 
 To test one of these configurations you just copy the file and place it under the corresponding aircraft directory.

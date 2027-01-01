@@ -23,12 +23,24 @@ repos:
       - id: stylua
         files: "FlyWithLua/"
 
+  # ── Generated documentation ──────────────────────────────────
+  - repo: local
+    hooks:
+      - id: readme-pdf
+        name: Regenerate FlyWithLua/README.pdf from README.md
+        entry: ./make_readme_pdf.sh
+        language: system
+        files: ^README\.md$
+        pass_filenames: false
+
   # ── General repository hygiene ───────────────────────────────
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        exclude: ^FlyWithLua/README\.pdf$
       - id: end-of-file-fixer
+        exclude: ^FlyWithLua/README\.pdf$
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-added-large-files

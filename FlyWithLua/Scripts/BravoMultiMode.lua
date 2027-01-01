@@ -707,7 +707,7 @@ dispatch_callbacks.toggle_mode_select_false = toggle_mode_select_false
 
 create_command(
 	"FlyWithLua/Bravo++/toggle_mode_select",
-	"Activates the mode select when button in pressed in. Deactivates it when button is released.",
+	"Bravo++ activates the mode select when button is held in. Deactivates it when button is released.",
 	"",
 	"bravo_dispatch('toggle_mode_select_true')",
 	"bravo_dispatch('toggle_mode_select_false')"
