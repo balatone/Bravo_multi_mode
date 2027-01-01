@@ -1,5 +1,6 @@
 local log = require("bravo++.log")
 local stepper = require("bravo++.stepper")
+local util = require("bravo++.util")
 
 -- **************************************************************
 -- Custom dataref commands for the Zibo 737-800 (b738.acf)
@@ -482,4 +483,84 @@ for _, engine in ipairs({ 1, 2 }) do
 			""
 		)
 	end
+end
+
+--------------------------------------
+---- Thrust reverser: hold-to-activate (Bravo reverse levers)
+--------------------------------------
+---- The Bravo reverse levers appear in X-Plane joystick settings as
+---- held buttons (buttons 8/9 with the Boeing throttle set): reverse
+---- must be deployed while the button is held and stowed on release.
+---- No existing command does this on the Zibo: B738_Commands.txt
+---- registers no reverse command at all, and the stock
+---- sim/engines/thrust_reverse_hold_1/2 do not engage the Zibo engine
+---- model (the Zibo overrides the stock reverse path).
+---- The Zibo-native control surface is the writable dataref
+---- laminar/B738/flt_ctrls/reverse_lever1 / _2 / _12, which drives the
+---- draggable 3D reverse levers (b738_cockpit.obj, ATTR_manip_drag_rotate
+---- + ANIM_rotate over 120 deg). Writing 1.0/0.0 is equivalent to
+---- dragging the lever, so the Zibo's own interlocks (reverse lever
+---- ignored while the forward throttle is above idle) and the engine
+---- model apply exactly as they do for a mouse drag.
+---- Buttons arrive as FlyWithLua commands with begin/end phases:
+---- begin deploys (1.0), end stows (0.0).
+---- Dataref lookups go through util.safe_dataref_lookup (XPLMFindDataRef
+---- guard first) - writing to a non-dataref name via dataref_table
+---- crashes XPLMGetDataRefTypes (cf. battery section above).
+--------------------------------------
+
+local reverse_lever_defs = {
+	["1"] = "laminar/B738/flt_ctrls/reverse_lever1",
+	["2"] = "laminar/B738/flt_ctrls/reverse_lever2",
+	["both"] = "laminar/B738/flt_ctrls/reverse_lever12",
+}
+
+local reverse_lever_cache = {} -- key -> dataref_table | false (not found)
+
+local function reverse_get_lever(what)
+	if reverse_lever_cache[what] == nil then
+		local name = reverse_lever_defs[what]
+		local dr = util.safe_dataref_lookup(name)
+		if dr == nil then
+			reverse_lever_cache[what] = false
+			return nil
+		end
+		reverse_lever_cache[what] = dr
+	end
+	if reverse_lever_cache[what] == false then
+		return nil
+	end
+	return reverse_lever_cache[what]
+end
+
+local function reverse_set_lever(what, value)
+	if reverse_lever_defs[what] == nil then
+		log.warning("Reverse " .. what .. ": unknown engine selector")
+		return
+	end
+	local dr = reverse_get_lever(what)
+	if dr == nil then
+		log.warning("Reverse " .. what .. ": cannot access " .. reverse_lever_defs[what])
+		return
+	end
+	dr[0] = value
+	log.debug("Reverse " .. what .. ": " .. reverse_lever_defs[what] .. " = " .. value)
+end
+
+function handle_reverse_deploy(what)
+	reverse_set_lever(what, 1.0)
+end
+
+function handle_reverse_stow(what)
+	reverse_set_lever(what, 0.0)
+end
+
+for _, what in ipairs({ "1", "2", "both" }) do
+	create_command(
+		"FlyWithLua/Bravo++/b738/reverse_hold_" .. what,
+		"THRUST: b738 reverse " .. what .. " (hold to deploy, release to stow)",
+		"handle_reverse_deploy('" .. what .. "')",
+		"",
+		"handle_reverse_stow('" .. what .. "')"
+	)
 end

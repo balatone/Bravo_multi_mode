@@ -174,6 +174,8 @@ globals = {
 	"handle_park_brake_set",
 	"handle_right_cowl_down",
 	"handle_right_cowl_up",
+	"handle_reverse_deploy",
+	"handle_reverse_stow",
 	"handle_rudder_trim_left",
 	"handle_rudder_trim_right",
 	"handle_swap_com1",

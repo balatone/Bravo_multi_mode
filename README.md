@@ -477,6 +477,11 @@ SWITCH_LABELS = "PARK BRAKE,,FUEL CUTOFF L,FUEL CUTOFF R,,,"
 
 Note that a rocker does not have to drive a simple two-state device. If both positions use the same command (for example ```sim/flight_controls/brakes_toggle_max``` for both up and down), then every flip toggles the state. That works for plain toggles, but state devices misbehave when a blind toggle can end in the wrong state: the Zibo configuration originally wired the parking brake this way, but rocker 1 (and the mixture rockers 3/4) now route to state-aware handlers in ```custom/B738.lua``` (```FlyWithLua/Bravo++/b738/park_brake_set``` / ```park_brake_release``` and ```mixture1_up/down```, ```mixture2_up/down```) which read the state datarefs (```laminar/B738/parking_brake_pos```, ```laminar/B738/engine/mixture_ratio1/2```) on every flip and fire the aircraft command only when the state does not already match.
 
+### Zibo thrust reverser (hold-to-activate)
+The Bravo reverse levers are hold devices: reverse must deploy while the lever is held and stow on release. In X-Plane's joystick settings they appear as held buttons (buttons 8 and 9 with the Boeing throttle set). No existing command provides this on the Zibo - the aircraft registers no reverse command of its own, and the stock `sim/engines/thrust_reverse_hold_1/2` do not engage the Zibo engine model.
+
+The commands defined in `custom/B738.lua` - `FlyWithLua/Bravo++/b738/reverse_hold_1`, `reverse_hold_2` and `reverse_hold_both` - write the Zibo's own reverse-lever datarefs (`laminar/B738/flt_ctrls/reverse_lever1/2/12`): 1.0 on button press, 0.0 on release. These are the same datarefs that drive the draggable 3D reverse levers in the cockpit, so writing them is equivalent to dragging the lever with the mouse: the Zibo's own interlocks (the lever is ignored while the forward throttle is above idle), animations and engine response all apply unchanged. Bind the two reverse buttons to `reverse_hold_1` / `reverse_hold_2` (search for "Bravo++"), or use `reverse_hold_both` when you want both reversers at once.
+
 ### Annunciator and gear leds
 The annunciator leds and gear leds are pretty straight forward and hopefully this example from the King Air C90B should be clear enough:
 
