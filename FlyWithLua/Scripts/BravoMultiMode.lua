@@ -765,14 +765,6 @@ end
 dispatch_callbacks.auto_view_tick = auto_view_tick
 do_every_frame("bravo_dispatch('auto_view_tick')")
 
--- Radio tuning trace task: per-frame watcher of the COM standby frequency
--- datarefs + ring-switch/knob-detent event log (COM 8.33 kHz extra-step
--- investigation). See dispatch.radio_trace_task().
-dispatch_callbacks.radio_trace_task = function()
-	dispatch.radio_trace_task()
-end
-do_every_frame("bravo_dispatch('radio_trace_task')")
-
 -- Function to cycle through up/down switch modes
 local function cycle_switch_mode()
 	return try_catch(function()

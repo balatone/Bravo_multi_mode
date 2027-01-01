@@ -84,7 +84,6 @@ local auto_view_settle_rotate = 3.0 -- deg: orientation drift inside settle wind
 local auto_view_settle_frames = 15 -- near-still frames before the jump settles
 local auto_view_manual_move = 0.5 -- m: positional drift counting as manual change
 local auto_view_manual_rotate = 15.0 -- deg: orientation change counting as manual
-local auto_view_watch_log_at = 0 -- TEMP: last telemetry timestamp (remove before release)
 
 --- Wrap-safe angular difference (deg): result in (-180, 180].
 local function auto_view_angle_diff(a, b)
@@ -676,131 +675,6 @@ function dispatch.is_mode_select()
 end
 
 -- ============================================================
--- Radio Tuning Trace (debug instrumentation)
--- ============================================================
--- Empirical evidence collection for the COM 8.33 kHz extra-step bug
--- (fine/kHz detent followed by a coarse/MHz detent steps kHz an extra time
--- on the Zibo 737). Logs:
---   1) outer<->inner (coarse<->fine) ring switches
---   2) every knob detent: direction, ring, mode/selection/channel, command
---   3) per-frame changes of the watched COM standby datarefs (old -> new)
---      with the triggering event context
--- Datarefs are resolved lazily on the first frame task via
--- util.safe_dataref_lookup (XPLMFindDataRef-guarded), so a missing
--- dataref can never trigger the FlyWithLua quarantine path.
-
-local TRACE_DATAREFS = {
-	"sim/cockpit/radios/com1_stdby_freq_hz", -- legacy standby view (snaps to 25kHz grid)
-	"sim/cockpit2/radios/actuators/com1_standby_frequency_hz", -- cockpit2 plain view
-	"sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833", -- 8.33-capable view
-	"sim/cockpit/radios/com2_stdby_freq_hz",
-	"sim/cockpit2/radios/actuators/com2_standby_frequency_hz",
-	"sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833",
-}
-
-local trace_refs = nil -- [name] -> dataref table (nil until first task run)
-local trace_prev = {} -- [name] -> last observed value
-local trace_frame = 0
-local trace_last_event = "(none)"
-
---- Human-readable ring label: outer == coarse/MHz ring, inner == fine/kHz ring.
-local function radio_trace_cf_label(cf)
-	if cf == "outer" then
-		return "outer(coarse/MHz)"
-	elseif cf == "inner" then
-		return "inner(fine/kHz)"
-	end
-	return tostring(cf)
-end
-
---- Format current values of all watched datarefs, e.g.
---- "com1_stdby_freq_hz=123450000 com1_standby_frequency_hz_833=123450 ..."
-function dispatch._radio_trace_snapshot()
-	if trace_refs == nil then
-		return "(trace not initialized yet)"
-	end
-	local parts = {}
-	for _, name in ipairs(TRACE_DATAREFS) do
-		local dr = trace_refs[name]
-		local short = name:match("([^/]+)$")
-		if dr == nil then
-			parts[#parts + 1] = short .. "=nil"
-		else
-			parts[#parts + 1] = string.format("%s=%s", short, tostring(dr[0]))
-		end
-	end
-	return table.concat(parts, " ")
-end
-
---- Record the context of the event that most recently touched a radio.
-local function trace_set_event(text)
-	trace_last_event = string.format("f%d %s", trace_frame, text)
-end
-
---- Log one knob detent on a knob channel (with pre-command dataref snapshot).
-local function radio_trace_detent(dir, ring, idx, cmd)
-	local labels = channel_map_labels[current_mode] and channel_map_labels[current_mode][current_selection]
-	local ch_label = labels and labels[idx] or "?"
-	trace_set_event(
-		string.format(
-			"KNOB %s ring=%s mode=%s sel=%s ch%d(%s) cmd=%s",
-			dir,
-			ring,
-			tostring(current_mode),
-			tostring(current_selection),
-			idx,
-			tostring(ch_label),
-			tostring(cmd)
-		)
-	)
-	log.info("[RADIO-TRACE] DETENT " .. trace_last_event .. " | values: " .. dispatch._radio_trace_snapshot())
-end
-
---- Per-frame task: detect changes in the watched datarefs and log them.
---- Registered from BravoMultiMode.lua via do_every_frame('radio_trace_task').
-function dispatch.radio_trace_task()
-	-- Lazy init: resolve datarefs on the first frame (aircraft fully loaded).
-	if trace_refs == nil then
-		trace_refs = {}
-		local found = 0
-		for _, name in ipairs(TRACE_DATAREFS) do
-			local dr = util.safe_dataref_lookup(name)
-			if dr ~= nil then
-				trace_refs[name] = dr
-				trace_prev[name] = dr[0]
-				found = found + 1
-			end
-		end
-		log.info("[RADIO-TRACE] initialized, watching " .. found .. "/" .. #TRACE_DATAREFS .. " datarefs")
-		log.info("[RADIO-TRACE] init values: " .. dispatch._radio_trace_snapshot())
-	end
-
-	for _, name in ipairs(TRACE_DATAREFS) do
-		local dr = trace_refs[name]
-		if dr ~= nil then
-			local val = dr[0]
-			local prev = trace_prev[name]
-			if val ~= prev then
-				local short = name:match("([^/]+)$")
-				log.info(
-					string.format(
-						"[RADIO-TRACE] CHANGE %s: %s -> %s (delta=%s) | last event: %s",
-						short,
-						tostring(prev),
-						tostring(val),
-						tostring(val - prev),
-						trace_last_event
-					)
-				)
-				trace_prev[name] = val
-			end
-		end
-	end
-
-	trace_frame = trace_frame + 1
-end
-
--- ============================================================
 -- Public: Mode Cycling
 -- ============================================================
 
@@ -844,22 +718,9 @@ function dispatch.cycle_cf_mode()
 	end
 
 	local outer_inner_modes = { "outer", "inner" }
-	local old_cf_mode = current_cf_mode
 	local index = util.find(outer_inner_modes, current_cf_mode)
 	index = (index % #outer_inner_modes) + 1
 	current_cf_mode = outer_inner_modes[index]
-
-	-- [RADIO-TRACE] ring switch event (coarse <-> fine)
-	trace_set_event(
-		string.format(
-			"RING SWITCH %s -> %s | mode=%s sel=%s",
-			radio_trace_cf_label(old_cf_mode),
-			radio_trace_cf_label(current_cf_mode),
-			tostring(current_mode),
-			tostring(current_selection)
-		)
-	)
-	log.info("[RADIO-TRACE] " .. trace_last_event .. " | values: " .. dispatch._radio_trace_snapshot())
 
 	return current_cf_mode
 end
@@ -1160,10 +1021,8 @@ function dispatch.knob_increase()
 			inner = channel["INNER"]
 		end
 		if inner and inner["UP"] then
-			radio_trace_detent("UP", "inner(fine/kHz)", idx, inner["UP"])
 			command_once_fn(inner["UP"])
 		elseif channel and channel["UP"] then
-			radio_trace_detent("UP", "outer(coarse/MHz)", idx, channel["UP"])
 			command_once_fn(channel["UP"])
 		else
 			log.debug("No UP action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
@@ -1218,10 +1077,8 @@ function dispatch.knob_decrease()
 			inner = channel["INNER"]
 		end
 		if inner and inner["DOWN"] then
-			radio_trace_detent("DOWN", "inner(fine/kHz)", idx, inner["DOWN"])
 			command_once_fn(inner["DOWN"])
 		elseif channel and channel["DOWN"] then
-			radio_trace_detent("DOWN", "outer(coarse/MHz)", idx, channel["DOWN"])
 			command_once_fn(channel["DOWN"])
 		else
 			log.debug("No DOWN action for channel " .. idx .. " in " .. current_mode .. " " .. current_selection)
@@ -1476,48 +1333,14 @@ end
 -- views share one head position - they differ only in head orientation (the
 -- position-only variant of this watchdog never saw view2/view4 switches).
 -- The orientation threshold is generous enough for normal head refinement
--- (thimble, mouse look); a real view switch is a large jump.
--- Fail-safe note: heading/pitch units are undocumented in the FlyWithLua
--- manual. If the host returns radians instead of degrees, the degree-based
--- thresholds simply never trip (status-quo behaviour, no false cancels), and
--- the [AUTO-VIEW-WATCH] telemetry below reveals the real units for tuning.
+-- (thimble, mouse look); a real view switch is a large jump. Heading/pitch
+-- are in degrees (the FlyWithLua manual does not document the units; they
+-- were confirmed empirically during watchdog development).
 local function auto_view_watchdog()
 	if get_pilots_head == nil then
 		return
 	end
 	local x, y, z, head_heading, head_pitch = get_pilots_head()
-	-- TEMP instrumentation (remove before release): periodic head-pose
-	-- telemetry while showing, so settle/manual-change behaviour and the
-	-- real view-to-view deltas (including heading/pitch units) can be tuned
-	-- from Log.txt.
-	local watch_now = os.clock()
-	if watch_now - auto_view_watch_log_at >= 0.5 then
-		auto_view_watch_log_at = watch_now
-		local dev, dev_rot = -1.0, -1.0
-		if auto_view_watch_baseline ~= nil then
-			local bdx = x - auto_view_watch_baseline[1]
-			local bdy = y - auto_view_watch_baseline[2]
-			local bdz = z - auto_view_watch_baseline[3]
-			dev = math.sqrt(bdx * bdx + bdy * bdy + bdz * bdz)
-			local dh = auto_view_angle_diff(head_heading, auto_view_watch_baseline[4])
-			local dp = auto_view_angle_diff(head_pitch, auto_view_watch_baseline[5])
-			dev_rot = math.sqrt(dh * dh + dp * dp)
-		end
-		log.info(
-			string.format(
-				"[AUTO-VIEW-WATCH] %s still=%d pos=(%.2f, %.2f, %.2f) rot=(%.1f, %.1f) dev=%.2f devrot=%.1f",
-				auto_view_watch_baseline and "watching" or "settling",
-				auto_view_watch_still,
-				x,
-				y,
-				z,
-				head_heading,
-				head_pitch,
-				dev,
-				dev_rot
-			)
-		)
-	end
 	if auto_view_watch_baseline == nil then
 		-- Settling phase: wait for the jump animation to finish. The pose
 		-- must stay near the window anchor positionally AND rotationally;
@@ -1536,18 +1359,6 @@ local function auto_view_watchdog()
 				if auto_view_watch_still >= auto_view_settle_frames then
 					auto_view_watch_baseline = { x, y, z, head_heading, head_pitch }
 					auto_view_watch_anchor = nil
-					-- TEMP instrumentation (remove before release)
-					log.info(
-						string.format(
-							"[AUTO-VIEW-WATCH] settled at (%.2f, %.2f, %.2f) rot=(%.1f, %.1f) after %d still frames",
-							x,
-							y,
-							z,
-							head_heading,
-							head_pitch,
-							auto_view_watch_still
-						)
-					)
 				end
 				return
 			end
