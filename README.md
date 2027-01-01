@@ -533,7 +533,7 @@ VIEW_RETURN_DELAY = 4.0                    # idle time before returning (seconds
 VIEW_BUTTON_ACTIVITY = "on"                # "on"/"off"; default "off"
 ```
 
-Auto-view enables as soon as at least one ```<MODE>_VIEW``` or ```<MODE>_<SEL>_VIEW``` key exists; the per-selection keys refine the mode-level view. Set ```VIEW_RETURN``` as well - without it the view jumps out but never returns. ```VIEW_RETURN``` is either ```"restore"``` (the exact pre-jump head pose; it fights head tracking such as TrackIR) or any X-Plane view command - prefer a quick-look command. The script's startup log line reports the active settings.
+Auto-view enables as soon as at least one ```<MODE>_VIEW``` or ```<MODE>_<SEL>_VIEW``` key exists; the per-selection keys refine the mode-level view. Set ```VIEW_RETURN``` as well - without it the view jumps out but never returns. ```VIEW_RETURN``` is either ```"restore"``` (the exact pre-jump head pose; it fights head tracking such as TrackIR) or any X-Plane view command - prefer a quick-look command. The script's startup log line reports the active settings. While a view is showing, a head-pose watchdog (head position and orientation) watches for manually changed views: the pending return is cancelled instead of re-firing the return command, which would toggle X-Plane back to the panel view (re-firing the same quick-look command while already on that view alternates to the previous view).
 
 View triggers:
 

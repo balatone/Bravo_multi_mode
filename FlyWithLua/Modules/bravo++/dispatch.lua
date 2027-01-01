@@ -70,6 +70,33 @@ local auto_view_button_activity = false -- VIEW_BUTTON_ACTIVITY = "on": any
 -- return-timer refresh while showing); "off" = only 3-way switch buttons
 local auto_view_mode_at_press = nil -- mode when MODE SELECT was pressed; the
 -- view jump for mode cycling fires when the button is released
+-- Manual-change watchdog: while a panel view is showing, the head pose
+-- (position AND orientation) is tracked so a manually changed view cancels
+-- the pending return instead of letting the delayed return toggle away (see
+-- auto_view_watchdog below). Orientation matters because the Zibo's panel
+-- views share one head position - view2 (pedestal) and view4 (front) differ
+-- only in head orientation, so position-only tracking cannot see the switch.
+local auto_view_watch_baseline = nil -- {x, y, z, heading, pitch} once settled
+local auto_view_watch_anchor = nil -- {x, y, z, heading, pitch} settle anchor
+local auto_view_watch_still = 0 -- frames the pose stayed near the anchor
+local auto_view_settle_radius = 0.05 -- m: positional drift inside settle window
+local auto_view_settle_rotate = 3.0 -- deg: orientation drift inside settle window
+local auto_view_settle_frames = 15 -- near-still frames before the jump settles
+local auto_view_manual_move = 0.5 -- m: positional drift counting as manual change
+local auto_view_manual_rotate = 15.0 -- deg: orientation change counting as manual
+local auto_view_watch_log_at = 0 -- TEMP: last telemetry timestamp (remove before release)
+
+--- Wrap-safe angular difference (deg): result in (-180, 180].
+local function auto_view_angle_diff(a, b)
+	local d = a - b
+	while d > 180 do
+		d = d - 360
+	end
+	while d < -180 do
+		d = d + 360
+	end
+	return d
+end
 
 -- Precision selection set: "<MODE>_<SEL>" tokens from KNOB_PRECISION_SELECTIONS.
 -- When the current selection is one of these, the decoder uses the aggressive
@@ -214,6 +241,21 @@ function dispatch.init(bindings, ctx)
 		)
 		if auto_view_restore and (get_pilots_head == nil or set_pilots_head == nil) then
 			log.warning("Auto-view: VIEW_RETURN 'restore' requested but set/get_pilots_head unavailable")
+		end
+		if not auto_view_restore and get_pilots_head == nil then
+			log.warning("Auto-view: manual-change watchdog inactive (get_pilots_head unavailable)")
+		end
+		if get_pilots_head ~= nil then
+			log.info(
+				string.format(
+					"Auto-view: manual-change watchdog active (settle %.2f m + %.1f deg / %d frames, manual %.2f m + %.1f deg)",
+					auto_view_settle_radius,
+					auto_view_settle_rotate,
+					auto_view_settle_frames,
+					auto_view_manual_move,
+					auto_view_manual_rotate
+				)
+			)
 		end
 	end
 
@@ -1384,7 +1426,9 @@ end
 --   pending  -> switch delay elapsed: jump to "showing" (or return home
 --                when the target is the return view)
 --   showing  -> activity (knob/selector/mode) resets the return timer;
---                return delay elapsed: fire VIEW_RETURN, back to "idle"
+--                return delay elapsed: fire VIEW_RETURN, back to "idle";
+--                head-pose watchdog: a manually changed view cancels the
+--                return instead of toggling away (see auto_view_watchdog)
 -- Triggers:
 --   MODE SELECT held + knob  -> no view movement while cycling; one jump to
 --                               the final mode's view on button release
@@ -1412,6 +1456,132 @@ local function auto_view_resolve(mode, sel)
 	return nil
 end
 
+--- Reset the manual-change watchdog tracking (called whenever a new jump is
+-- fired or the state machine leaves "showing").
+local function auto_view_watch_reset()
+	auto_view_watch_baseline = nil
+	auto_view_watch_anchor = nil
+	auto_view_watch_still = 0
+end
+
+--- Per-frame head-pose watchdog for the "showing" state. X-Plane has no
+-- dataref for the current view, so a view changed manually while a panel view
+-- is showing is invisible to the state machine - and re-firing the return
+-- quick-look command while the user already sits on that view toggles back to
+-- the previously viewed spot, which can leave the user stuck. Watching the
+-- head pose catches the manual change: X-Plane animates view transitions, so
+-- the pose first has to settle (the script's own jump), and any larger
+-- movement afterwards counts as a manual view change and cancels the pending
+-- return. Both position and orientation are watched, because the Zibo's panel
+-- views share one head position - they differ only in head orientation (the
+-- position-only variant of this watchdog never saw view2/view4 switches).
+-- The orientation threshold is generous enough for normal head refinement
+-- (thimble, mouse look); a real view switch is a large jump.
+-- Fail-safe note: heading/pitch units are undocumented in the FlyWithLua
+-- manual. If the host returns radians instead of degrees, the degree-based
+-- thresholds simply never trip (status-quo behaviour, no false cancels), and
+-- the [AUTO-VIEW-WATCH] telemetry below reveals the real units for tuning.
+local function auto_view_watchdog()
+	if get_pilots_head == nil then
+		return
+	end
+	local x, y, z, head_heading, head_pitch = get_pilots_head()
+	-- TEMP instrumentation (remove before release): periodic head-pose
+	-- telemetry while showing, so settle/manual-change behaviour and the
+	-- real view-to-view deltas (including heading/pitch units) can be tuned
+	-- from Log.txt.
+	local watch_now = os.clock()
+	if watch_now - auto_view_watch_log_at >= 0.5 then
+		auto_view_watch_log_at = watch_now
+		local dev, dev_rot = -1.0, -1.0
+		if auto_view_watch_baseline ~= nil then
+			local bdx = x - auto_view_watch_baseline[1]
+			local bdy = y - auto_view_watch_baseline[2]
+			local bdz = z - auto_view_watch_baseline[3]
+			dev = math.sqrt(bdx * bdx + bdy * bdy + bdz * bdz)
+			local dh = auto_view_angle_diff(head_heading, auto_view_watch_baseline[4])
+			local dp = auto_view_angle_diff(head_pitch, auto_view_watch_baseline[5])
+			dev_rot = math.sqrt(dh * dh + dp * dp)
+		end
+		log.info(
+			string.format(
+				"[AUTO-VIEW-WATCH] %s still=%d pos=(%.2f, %.2f, %.2f) rot=(%.1f, %.1f) dev=%.2f devrot=%.1f",
+				auto_view_watch_baseline and "watching" or "settling",
+				auto_view_watch_still,
+				x,
+				y,
+				z,
+				head_heading,
+				head_pitch,
+				dev,
+				dev_rot
+			)
+		)
+	end
+	if auto_view_watch_baseline == nil then
+		-- Settling phase: wait for the jump animation to finish. The pose
+		-- must stay near the window anchor positionally AND rotationally;
+		-- leaving the window (user moves) restarts it.
+		if auto_view_watch_anchor ~= nil then
+			local dx = x - auto_view_watch_anchor[1]
+			local dy = y - auto_view_watch_anchor[2]
+			local dz = z - auto_view_watch_anchor[3]
+			local dh = auto_view_angle_diff(head_heading, auto_view_watch_anchor[4])
+			local dp = auto_view_angle_diff(head_pitch, auto_view_watch_anchor[5])
+			if
+				dx * dx + dy * dy + dz * dz <= auto_view_settle_radius * auto_view_settle_radius
+				and dh * dh + dp * dp <= auto_view_settle_rotate * auto_view_settle_rotate
+			then
+				auto_view_watch_still = auto_view_watch_still + 1
+				if auto_view_watch_still >= auto_view_settle_frames then
+					auto_view_watch_baseline = { x, y, z, head_heading, head_pitch }
+					auto_view_watch_anchor = nil
+					-- TEMP instrumentation (remove before release)
+					log.info(
+						string.format(
+							"[AUTO-VIEW-WATCH] settled at (%.2f, %.2f, %.2f) rot=(%.1f, %.1f) after %d still frames",
+							x,
+							y,
+							z,
+							head_heading,
+							head_pitch,
+							auto_view_watch_still
+						)
+					)
+				end
+				return
+			end
+		end
+		auto_view_watch_anchor = { x, y, z, head_heading, head_pitch }
+		auto_view_watch_still = 1
+		return
+	end
+	-- Watching phase: movement away from the settled pose is a manual view
+	-- change - cancel the return instead of toggling away. Orientation uses
+	-- the wrap-safe diff so a crossing of heading +/-180 still reads small.
+	local dx = x - auto_view_watch_baseline[1]
+	local dy = y - auto_view_watch_baseline[2]
+	local dz = z - auto_view_watch_baseline[3]
+	local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	local dh = auto_view_angle_diff(head_heading, auto_view_watch_baseline[4])
+	local dp = auto_view_angle_diff(head_pitch, auto_view_watch_baseline[5])
+	local rot_dev = math.sqrt(dh * dh + dp * dp)
+	if dist > auto_view_manual_move or rot_dev > auto_view_manual_rotate then
+		log.info(
+			string.format(
+				"Auto-view: manual view change detected (dev %.2f m / %.1f deg); return cancelled",
+				dist,
+				rot_dev
+			)
+		)
+		auto_view_watch_reset()
+		auto_view_saved_pose = nil
+		auto_view_pending_view = nil
+		auto_view_current_view = nil
+		auto_view_state = "idle"
+	end
+end
+
 --- Fire a view command and enter the "showing" state. Re-firing the command
 -- that is already up (or already pending) only refreshes the return timer:
 -- re-firing a quick-look command toggles X-Plane back to the previously
@@ -1431,6 +1601,7 @@ local function auto_view_fire(view_cmd)
 		auto_view_saved_pose = { get_pilots_head() }
 	end
 	command_once_fn(view_cmd)
+	auto_view_watch_reset()
 	auto_view_current_view = view_cmd
 	auto_view_state = "showing"
 	auto_view_showing_since = os.clock()
@@ -1448,6 +1619,7 @@ local function auto_view_return()
 		command_once_fn(auto_view_return_cmd)
 		log.info("Auto-view: returned to '" .. auto_view_return_cmd .. "'")
 	end
+	auto_view_watch_reset()
 	auto_view_current_view = nil
 	auto_view_state = "idle"
 end
@@ -1588,7 +1760,8 @@ function dispatch.tick_auto_view()
 			end
 		end
 	elseif auto_view_state == "showing" then
-		if (now - auto_view_showing_since) >= auto_view_return_delay then
+		auto_view_watchdog()
+		if auto_view_state == "showing" and (now - auto_view_showing_since) >= auto_view_return_delay then
 			auto_view_return()
 		end
 	end
